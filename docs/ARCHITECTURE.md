@@ -100,9 +100,9 @@ UI/l10n 层——adapter 不依赖 Flutter 与 l10n。
 - 每个 Port 至少一个 fake 契约测试；真网络测试一律 `@Tags(['network'])`，默认排除。
 
 ## 构建链
-- 平台：**仅 Android（arm64）**——`flutter build apk --release --split-per-abi --target-platform android-arm64`（不带 split 会产出混 ABI 包）
-- 打包规范：`packaging/build.ps1` 一键 → **产物落 `dist/`**，命名 `iA-Music-v<版本>-arm64-v8a.apk` + `.sha256` 校验件（版本/构建号从 pubspec `version:` 读取；arm64 实际 versionCode = abiIndex(2)×1000+buildNo（build 31 → 2031））。`dist/` 不入库。
+- 平台：**仅 Android（V8 单 ABI）**——`flutter build apk --release --target-platform android-arm64`（不带 split；ABI 收敛在 `android/app/build.gradle.kts` 双保险：`ndk.abiFilters` 限定 + `packaging/jniLibs.excludes` 排除 `lib/armeabi-v7a/**`、`lib/x86_64/**`，产物硬保证只含 arm64-v8a）。
+- 打包规范：`packaging/build.ps1` 一键 → **产物落 `dist/`**，命名 `iA-Music-v8-<版本>.apk` + `.sha256` 校验件（版本/构建号从 pubspec `version:` 读取；非分包 versionCode = buildNo，如 build 39 → versionCode 39；历史分包口径 abiIndex×1000+buildNo 已随「仅 V8」决策废止）。`dist/` 不入库。
 - sqlite3：仓库内置源码自编（`native/sqlite3/sqlite3.c`，hooks user_defines；
   测试宿主的 Windows 构建同走源码编译）。
-- 播放：AndroidX Media3/ExoPlayer（just_audio + audio_service），全 ABI，无自编译播放器。
+- 播放：AndroidX Media3/ExoPlayer（just_audio + audio_service），无自编译播放器（其原生库经上述双保险同样收敛到 V8）。
 - 原生二进制入库需在 PR 说明里给出理由与 SHA-256。
