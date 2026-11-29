@@ -297,19 +297,6 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
   // ── 元数据补全面（反向重建：时长锚定 + 在线匹配） ────────────────────
 
   /// 待补全曲目（needsMeta 未处理；连续硬失败 ≥3 次的暂出池），最旧优先。
-  /// 开屏胶片帧来源：有记账封面的存活曲目（新添加优先）。
-  Future<List<Track>> splashCoverTracks({int limit = 12}) {
-    return (select(tracks)
-          ..where((t) =>
-              t.missingAt.isNull() &
-              t.coverPath.isNotNull() &
-              t.coverPath.equals('').not())
-          ..orderBy([(u) => OrderingTerm.desc(u.addedAt)])
-          ..limit(limit))
-        .get()
-        .then((rows) => rows.map(_map).toList());
-  }
-
   /// 封面轮池：存活 ∩ 无记账封面（coverPath 空）——按添加时间先后。
   /// 有封面/已决议的行靠 coverPath 记账出池；全失败行留在池里由下轮重试。
   Future<List<Track>> coverPending({int limit = 25}) =>

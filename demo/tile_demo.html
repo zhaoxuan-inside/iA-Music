@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>歌曲处理 · 词贴 Demo（黑夜模式）</title>
+<style>
+  :root { --tile: 171px; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000; color: #fff;
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    padding: 28px 24px 60px;
+  }
+  h1 { font-size: 20px; font-weight: 300; letter-spacing: 1px; margin-bottom: 4px; }
+  .sub { font-size: 12px; color: rgba(255,255,255,.55); margin-bottom: 26px; }
+  h2 { font-size: 15px; font-weight: 600; color: rgba(255,255,255,.85); margin: 30px 0 4px; }
+  .note { font-size: 11.5px; color: rgba(255,255,255,.45); margin-bottom: 14px; }
+
+  /* ── 封面面（常显）：任务色块 + 主图形 + 任务名 ── */
+  .cover {
+    width: var(--tile); height: var(--tile);
+    position: relative; overflow: hidden; flex: none;
+  }
+  .cover svg { position: absolute; right: -14px; bottom: -14px; width: 108px; height: 108px; opacity: .28; }
+  .cover .name {
+    position: absolute; left: 12px; bottom: 10px;
+    font-size: 21px; font-weight: 300; color: #fff; letter-spacing: 1px;
+  }
+  .cover .kicker {
+    position: absolute; left: 12px; top: 10px;
+    font-size: 10px; font-weight: 600; letter-spacing: 2px;
+    color: rgba(255,255,255,.72);
+  }
+  .cover .glyph { position: absolute; left: 14px; top: 34px; }
+  .cover .glyph svg { position: static; width: 44px; height: 44px; opacity: 1; }
+
+  /* ── 进度面（翻出）：环形图 + 三态数据 + 当前歌名 ── */
+  .progress {
+    width: var(--tile); height: var(--tile);
+    background: #161616; border: 1px solid rgba(255,255,255,.14);
+    padding: 10px 12px 12px; position: relative; flex: none;
+    display: flex; flex-direction: column;
+  }
+  .progress .label { font-size: 10.5px; font-weight: 600; letter-spacing: 1.5px; }
+  .progress .mid { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex: 1; }
+  .ring { position: relative; width: 64px; height: 64px; flex: none; }
+  .ring .num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .ring .num b { font-size: 17px; font-weight: 300; color: #fff; }
+  .ring .num span { font-size: 8.5px; color: rgba(255,255,255,.5); margin-left: 2px; }
+  .stats { display: flex; flex-direction: column; gap: 4px; }
+  .stats .row { display: flex; align-items: baseline; gap: 5px; }
+  .stats .n { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stats .t { font-size: 10px; opacity: .55; }
+  .progress .song {
+    font-size: 11.5px; color: rgba(255,255,255,.85);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    border-top: 1px solid rgba(255,255,255,.12); padding-top: 7px;
+  }
+  .progress .song em { font-style: normal; color: rgba(255,255,255,.45); }
+  .progress .idle { color: rgba(255,255,255,.38); font-size: 11.5px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 7px; }
+
+  /* ── 布局 ── */
+  .wall { display: grid; grid-template-columns: repeat(2, var(--tile)); gap: 8px; width: max-content; }
+  .wall .cover { border-radius: 0; }
+  .pairs { display: grid; grid-template-columns: max-content; gap: 10px; width: max-content; }
+  .pair { display: flex; gap: 8px; align-items: center; }
+  .pair .arrow { color: rgba(255,255,255,.35); font-size: 15px; margin: 0 6px; }
+  .cap { display: flex; gap: calc(var(--tile) + 8px); margin-bottom: 6px; }
+  .cap span { font-size: 10.5px; color: rgba(255,255,255,.45); width: var(--tile); }
+</style>
+</head>
+<body>
+
+<h1>歌曲处理 · 词贴 Demo</h1>
+<div class="sub">黑夜模式口径 · 171px 小磁贴（两列墙）· 封面面常显 / 进度面翻出 · 任务名以「每任务专属色」锚定身份</div>
+
+<h2>① 磁贴墙（实际观感：全部常显封面面）</h2>
+<div class="note">每任务一种专属底色 + 左上主图形 + 底部任务名——一眼分辨八个任务；画布纯黑，任务色块自带对比度，不再有黑底黑字。</div>
+<div class="wall" id="wall"></div>
+
+<h2>② 单贴双面：封面面 →（翻出）→ 进度面</h2>
+<div class="note">进度面：任务色小标 + 三态环形图（绿=成功 / 红=失败 / 灰=等待）+ 具体数字 + 底部当前处理歌名；深灰面板 #161616 与黑画布区分，白字高对比。</div>
+<div class="cap"><span>封面面 · 常显</span><span>进度面 · 翻出</span></div>
+<div class="pairs" id="pairs"></div>
+
+<script>
+/* 任务定义：名称 / 专属色 / 主图形 path（24×24 stroke） */
+const TASKS = [
+  { id:'extract', name:'提取', kicker:'TASK 01', color:'#FA6800', icon:'M12 3v11M7 9l5 5 5-5M5 20h14',
+    stat:{done:1,failed:1,wait:1}, song:'晴天' },
+  { id:'title',   name:'歌名', kicker:'TASK 02', color:'#1BA1E2', icon:'M9 18V5l12-2v13M9 18a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0M21 16a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0',
+    stat:{done:2,failed:1,wait:7}, song:'七里香' },
+  { id:'lyrics',  name:'歌词', kicker:'TASK 03', color:'#AA00FF', icon:'M4 6h16M4 12h11M4 18h14',
+    stat:{done:1,failed:2,wait:7}, song:'安静' },
+  { id:'cover',   name:'封面', kicker:'TASK 04', color:'#00ABA9', icon:'M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M8.5 9.5a1.5 1.5 0 1 1 0 .01',
+    stat:{done:5,failed:0,wait:5}, song:'夜曲' },
+  { id:'artist',  name:'歌手', kicker:'TASK 05', color:'#F472D0', icon:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c0-4 4-6 8-6s8 2 8 6',
+    stat:{done:1,failed:0,wait:9}, song:'晴天' },
+  { id:'album',   name:'专辑', kicker:'TASK 06', color:'#6A00FF', icon:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+    stat:{done:3,failed:0,wait:7}, song:null },
+  { id:'track',   name:'音轨', kicker:'TASK 07', color:'#60A917', icon:'M5 9h14M5 15h14M10 4l-2 16M16 4l-2 16',
+    stat:{done:4,failed:0,wait:6}, song:null },
+  { id:'vector',  name:'向量', kicker:'TASK 08', color:'#647687', icon:'M6 18a1.6 1.6 0 1 0 0 .01M11 10a1.6 1.6 0 1 0 0 .01M16 14a1.6 1.6 0 1 0 0 .01M20 6a1.6 1.6 0 1 0 0 .01M6.8 17l3.6-6M12.4 10.8l2.4 2.6M17.4 12.8L19.4 7.6',
+    stat:{done:0,failed:0,wait:10}, song:'安静' },
+];
+
+const ringSvg = (t) => {
+  const total = t.stat.done + t.stat.failed + t.stat.wait || 1;
+  const C = 2 * Math.PI * 27;
+  const d = t.stat.done / total, f = t.stat.failed / total;
+  const g = t.stat.wait / total;
+  const seg = (frac, offset, color) =>
+    `<circle r="27" cx="32" cy="32" fill="none" stroke="${color}" stroke-width="5"
+      stroke-dasharray="${(frac*C).toFixed(1)} ${(C - frac*C).toFixed(1)}"
+      stroke-dashoffset="${(-offset*C).toFixed(1)}" transform="rotate(-90 32 32)"/>`;
+  return `<svg width="64" height="64" viewBox="0 0 64 64">
+    <circle r="27" cx="32" cy="32" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="5"/>
+    ${seg(d, 0, '#60A917')}${seg(f, d, '#E51400')}${seg(g, d+f, 'rgba(255,255,255,.35)')}
+  </svg>`;
+};
+const iconSvg = (t, size=44) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#fff"
+     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${t.icon}"/></svg>`;
+
+const coverFace = (t) => `
+  <div class="cover" style="background:${t.color}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4"
+      stroke-linecap="round" stroke-linejoin="round"><path d="${t.icon}"/></svg>
+    <div class="kicker">${t.kicker}</div>
+    <div class="glyph">${iconSvg(t)}</div>
+    <div class="name">${t.name}</div>
+  </div>`;
+
+const progressFace = (t) => {
+  const total = t.stat.done + t.stat.failed + t.stat.wait;
+  const song = t.song
+    ? `<div class="song"><em>正在处理 · </em>${t.song}</div>`
+    : `<div class="idle">空闲 · 无进行中任务</div>`;
+  return `
+  <div class="progress">
+    <div class="label" style="color:${t.color}">${t.name} · 进度</div>
+    <div class="mid">
+      <div class="ring">${ringSvg(t)}
+        <div class="num"><b>${t.stat.done}</b><span>/${total}</span></div>
+      </div>
+      <div class="stats">
+        <div class="row"><span class="n" style="color:#7CCB4E">${t.stat.done}</span><span class="t">成功</span></div>
+        <div class="row"><span class="n" style="color:#FF6B54">${t.stat.failed}</span><span class="t">失败</span></div>
+        <div class="row"><span class="n" style="color:rgba(255,255,255,.75)">${t.stat.wait}</span><span class="t">等待</span></div>
+      </div>
+    </div>
+    ${song}
+  </div>`;
+};
+
+document.getElementById('wall').innerHTML = TASKS.map(coverFace).join('');
+document.getElementById('pairs').innerHTML =
+  TASKS.map(t => `<div class="pair">${coverFace(t)}<span class="arrow">→</span>${progressFace(t)}</div>`).join('');
+</script>
+</body>
+</html>

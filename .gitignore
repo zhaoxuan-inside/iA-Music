@@ -58,3 +58,6 @@ third_party/chromaprint-ffi/android/.cxx/
 /dist/
 bili_view*.json
 .zcode/
+
+# android 模块级构建产物（flutter build 生成，不入库）
+android/build/

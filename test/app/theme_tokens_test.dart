@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/app/theme/app_theme.dart';
 import 'package:ia_music/app/theme/design_tokens.dart';
 
 void main() {
@@ -37,5 +38,22 @@ void main() {
     IaColors.apply(IaBrightness.light);
     expect(IaColors.onArtwork, const Color(0xEBFFFFFF),
         reason: '亮态下图上文字仍恒白');
+  });
+
+  test('主题装配绑定参数态：静态态错位也不污染 theme/darkTheme 对象', () {
+    // 静态态故意停在亮态——buildIaTheme(dark) 仍必须是暗态成对配色。
+    // （旧实现读全局静态态，theme/darkTheme 两对象恒为同色，模式生效
+    // 全押静态态时序——本测试钉死「参数态绑定」契约。）
+    IaColors.apply(IaBrightness.light);
+    final dark =
+        buildIaTheme(accent: kDefaultAccent, brightness: IaBrightness.dark);
+    expect(dark.scaffoldBackgroundColor, const Color(0xFF000000));
+    expect(dark.colorScheme.onSurface, const Color(0xEBFFFFFF));
+    expect(dark.brightness, Brightness.dark);
+    final light =
+        buildIaTheme(accent: kDefaultAccent, brightness: IaBrightness.light);
+    expect(light.scaffoldBackgroundColor, const Color(0xFFFFFFFF));
+    expect(light.colorScheme.onSurface, const Color(0xE6000000));
+    expect(light.brightness, Brightness.light);
   });
 }

@@ -14,7 +14,6 @@ import '../state/enrich_controller.dart';
 import '../state/settings_controller.dart';
 import '../ui/onboarding/onboarding_page.dart';
 import '../ui/shell/hub_shell.dart';
-import '../ui/splash/film_splash.dart';
 import 'theme/app_theme.dart';
 import 'theme/design_tokens.dart';
 
@@ -105,8 +104,14 @@ class _IaAppState extends ConsumerState<IaApp> with WidgetsBindingObserver {
       home: !settings.loaded
           ? const SizedBox.shrink()
           : settings.onboardingDone
-              // 冷启动开屏：WP 锁屏口径的胶片页盖在主界面上，点按/播完揭幕
-              ? const FilmSplashGate(child: HubShell())
+              // 生效态（外观选择 ∪ 系统亮度）变化 ⇒ 整壳换键强制重建：
+              // HubShell/各屏读的 IaColors.* 是全局静态，const 子树在
+              // IaApp 重建时被 Flutter 短路不重取色——否则画布停在上一次
+              // 模式的颜色、与重建过的页面文字混色（白底白字/黑底黑字）。
+              ? KeyedSubtree(
+                  key: ValueKey('hub-${IaColors.mode.name}'),
+                  child: const HubShell(),
+                )
               : const OnboardingPage(),
     );
   }

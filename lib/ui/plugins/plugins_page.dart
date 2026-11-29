@@ -289,7 +289,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
           children: [
-            const SubHeader(title: '插件', showBack: false),
+            const SubHeader(title: '插件'),
             const SizedBox(height: IaSpacing.xl),
             if (st.message.isNotEmpty) ...[
               Text(st.message,

@@ -1,4 +1,5 @@
-/// 子页页头：返回钮 + 大标题 + accent 短横（设置子页/详情/分类等共用）。
+/// 子页页头：大标题 + accent 短横（设置子页/详情/分类等共用）。
+/// 无返回钮（WP 式：返回一律走系统手势/返回键）。
 library;
 
 import 'package:flutter/material.dart';
@@ -6,12 +7,9 @@ import 'package:flutter/material.dart';
 import '../../app/theme/design_tokens.dart';
 
 class SubHeader extends StatelessWidget {
-  const SubHeader({required this.title, this.showBack = true, super.key});
+  const SubHeader({required this.title, super.key});
 
   final String title;
-
-  /// false = 无返回钮（WP 式：靠系统返回键/手势返回）。
-  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
@@ -20,14 +18,6 @@ class SubHeader extends StatelessWidget {
       children: [
         Row(
           children: [
-            if (showBack) ...[
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-              const SizedBox(width: IaSpacing.xs),
-            ],
             Text(
               title,
               style: TextStyle(

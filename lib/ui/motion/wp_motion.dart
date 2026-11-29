@@ -244,11 +244,12 @@ class _MarqueeTextState extends State<MarqueeText>
 
 /* ── 磁贴翻转 ─────────────────────────────────────────────────────── */
 
-/// WP8 live tile 周期翻面：正面 [child] 在 [IaMotion.tileFlipLead] 后绕纵轴
-/// 翻到背面 [back]，停留 [IaMotion.tileFlipHold] 再翻回，之后按
-/// [IaMotion.tileFlipCycle] 循环。相邻磁贴按 [index] 错峰
-/// [IaMotion.tileFlipStagger]，避免整屏齐翻；超出 [IaMotion.tileFlipMaxItems]
-/// 的磁贴不参与（恒为正面，常驻动画成本封顶）。
+/// WP8 live tile 周期翻面：正面 [child] 在随机起点（不早于
+/// [IaMotion.tileFlipLead]）绕纵轴翻到背面 [back]，停留
+/// [IaMotion.tileFlipHold] 再翻回，之后按 [IaMotion.tileFlipCycle] 循环。
+/// **每片磁贴的翻出起点独立随机**（互不排队，避免整屏齐翻的同时不再按
+/// 墙内顺序逐个翻）；[index] 仅用于参与上限封顶——超出
+/// [IaMotion.tileFlipMaxItems] 的磁贴不参与（恒为正面，常驻动画成本封顶）。
 ///
 /// 两面必须能吃满同一盒子（调用方用 AspectRatio/定宽约束定型；正面遮罩与
 /// 背面信息各画各的）。停留段直接返回原 child（零变换零重建），只有 620ms
@@ -259,10 +260,11 @@ class FlipTile extends StatefulWidget {
     required this.index,
     required this.back,
     required this.child,
+    this.random,
     super.key,
   });
 
-  /// 错峰与参与上限的槽位。
+  /// 参与上限的槽位（超出即恒为正面）。
   final int index;
 
   /// 正面（常态显示的内容）。
@@ -271,13 +273,35 @@ class FlipTile extends StatefulWidget {
   /// 背面（翻出时露出的次级信息）。
   final Widget back;
 
+  /// 随机源（测试注入固定种子以确定翻出窗口；缺省真随机）。
+  final math.Random? random;
+
   @override
   State<FlipTile> createState() => _FlipTileState();
 }
 
+/// 翻出窗口在周期内的起点（比例）：进页先停 [IaMotion.tileFlipLead]，之后
+/// 在允许窗 [leadF, 1 - 2·flipF - holdF] 内均匀随机取一点（尾端封顶保证
+/// 翻回之后仍有正面停留）。恰好消耗 [rng] 一次 nextDouble——
+/// [flipStartFor] 以同一公式给出时长口径，测试与实现共用。
+double flipStartFraction(math.Random rng,
+    {required double leadF, required double maxF}) {
+  final span = math.max(0.0, maxF - leadF);
+  return leadF + rng.nextDouble() * span;
+}
+
+/// [flipStartFraction] 的时长口径（同一种子 ⇒ 同一窗口起点）。
+Duration flipStartFor(math.Random rng) {
+  final cycleUs = IaMotion.tileFlipCycle.inMicroseconds;
+  final f = IaMotion.tileFlip.inMicroseconds / cycleUs;
+  final h = IaMotion.tileFlipHold.inMicroseconds / cycleUs;
+  final leadF = IaMotion.tileFlipLead.inMicroseconds / cycleUs;
+  final startF = flipStartFraction(rng, leadF: leadF, maxF: 1 - 2 * f - h);
+  return Duration(microseconds: (startF * cycleUs).round());
+}
+
 class _FlipTileState extends State<FlipTile> with SingleTickerProviderStateMixin {
   late final bool _animate = widget.index < IaMotion.tileFlipMaxItems;
-  late final int _slot = math.min(widget.index, IaMotion.tileFlipMaxItems - 1);
 
   late final AnimationController _c = AnimationController(
     vsync: this,
@@ -286,13 +310,11 @@ class _FlipTileState extends State<FlipTile> with SingleTickerProviderStateMixin
       if (st == AnimationStatus.completed) _c.forward(from: 0); // 循环
     });
 
-  /// 翻出窗口在周期内的起点（比例）：进页先停 [IaMotion.tileFlipLead]，
-  /// 再按槽位错峰；封顶保证翻回之后仍有正面停留。
-  late final double _start = math.min(
-    (IaMotion.tileFlipLead + IaMotion.tileFlipStagger * _slot).inMicroseconds /
-        IaMotion.tileFlipCycle.inMicroseconds,
-    1 - 2 * _flipF - _holdF,
-  );
+  /// 翻出窗口在周期内的起点（比例）：挂载时随机定一次，周期内恒定、
+  /// 重进页面重新洗牌。
+  late final double _start =
+      flipStartFor(widget.random ?? math.Random()).inMicroseconds /
+          IaMotion.tileFlipCycle.inMicroseconds;
 
   late final double _flipF =
       IaMotion.tileFlip.inMicroseconds / IaMotion.tileFlipCycle.inMicroseconds;

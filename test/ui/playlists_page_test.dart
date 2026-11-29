@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -123,20 +124,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('FlipTile · 周期翻面 正面→背面→正面', (tester) async {
+  testWidgets('FlipTile · 周期翻面 正面→背面→正面（随机起点种子确定化）',
+      (tester) async {
+    const seed = 3;
+    final start = flipStartFor(math.Random(seed));
     await pump390(
         tester,
         SizedBox(
           width: 200,
           height: 200,
           child: FlipTile(
-              index: 0, back: const Text('B'), child: const Text('F')),
+              index: 0,
+              random: math.Random(seed),
+              back: const Text('B'),
+              child: const Text('F')),
         ));
-    await tester.pump(); // 首帧：进页停顿段（正面）
+    await tester.pump(); // 首帧：随机起点前（正面）
     expect(find.text('F'), findsOneWidget);
 
-    // 越过「进页停顿 + 翻出」窗口 → 背面停留
-    await tester.pump(IaMotion.tileFlipLead +
+    // 越过「随机起点 + 翻出」窗口 → 背面停留
+    await tester.pump(start +
         IaMotion.tileFlip +
         const Duration(milliseconds: 30));
     expect(find.text('B'), findsOneWidget);

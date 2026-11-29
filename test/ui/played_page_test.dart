@@ -1,9 +1,11 @@
 /// 常听与历史屏：磁贴翻面（FlipTile）行为 + 点封面起播。
 ///
 /// 周期翻面不挂 Timer（单控制器 Interval 分段自循环，见 wp_motion.FlipTile），
-/// 测试里用带时长 pump 跳到翻面窗口内验证背面信息，绝不 pumpAndSettle
-/// （循环控制器永不落定）。
+/// 测试里绝不 pumpAndSettle（循环控制器永不落定）：翻出窗口逐片随机，页面级
+/// 断言用短步长扫描命中窗口，直构 FlipTile 的用例注入固定种子精确算窗。
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -113,12 +115,6 @@ Future<void> _pumpPage(WidgetTester tester, PlaybackController playback) async {
   await tester.pump();
 }
 
-/// 翻出窗口内（背面停留中段）的时间点。
-Duration get _atBack =>
-    IaMotion.tileFlipLead +
-    IaMotion.tileFlip +
-    (IaMotion.tileFlipHold ~/ 2);
-
 /// 羽化最长总时长（末槽位）：落定帧整棵重挂条目（FeatherIn 结构切换），
 /// 翻面控制器从重挂后重新起算——先越过落定帧再量翻面窗口。
 Duration get _featherSettled =>
@@ -150,24 +146,32 @@ void main() {
     await tester.pump(_featherSettled);
     await tester.pump(_featherSettled);
 
-    // 首翻前：历史正面无次数（与常听 front meta 区分开）
+    // 首翻前：历史正面无次数（翻出起点随机 ≥ 1.2s，与常听 front meta 区分开）
     expect(find.text('3 次'), findsNothing);
     expect(find.text('5 次'), findsOneWidget);
 
-    // 翻出窗口内：背面信息页（次数 accent 大字 + 歌名 + 歌手）
-    await tester.pump(_atBack);
+    // 每片磁贴翻出起点独立随机——步进扫描命中窗口（100ms 步长远小于
+    // 背面可见窗 ~2.8s，不会跳过；12s 扫描预算 ≥ 10s 周期，必命中）
+    Future<bool> stepUntil(bool Function() hit) async {
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (hit()) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    expect(await stepUntil(() => find.text('3 次').evaluate().isNotEmpty),
+        isTrue, reason: '历史磁贴一周期内必经随机翻面窗口');
     expect(tester.takeException(), isNull);
-    expect(find.text('3 次'), findsOneWidget);
     expect(find.text('晴天'), findsNWidgets(2)); // 正面行 + 背面
     expect(find.text('A2'), findsNWidgets(2));
-    // 常听磁贴同窗口翻面：正面 meta 之外多出背面大字
-    expect(find.text('5 次'), findsNWidgets(2));
 
-    // 周期走完翻回：背面消失
-    await tester.pump(IaMotion.tileFlipCycle - _atBack);
-    await tester.pump();
-    expect(find.text('3 次'), findsNothing);
-    expect(find.text('5 次'), findsOneWidget);
+    // 背面停留后翻回：背面消失
+    expect(await stepUntil(() => find.text('3 次').evaluate().isEmpty),
+        isTrue, reason: '背面停留结束翻回正面');
+    expect(find.text('晴天'), findsOneWidget);
   });
 
   testWidgets('FlipTile · 超参与上限的磁贴恒为正面', (tester) async {
@@ -181,24 +185,23 @@ void main() {
       ),
     ));
     await tester.pump();
-    await tester.pump(_atBack);
+    await tester.pump(IaMotion.tileFlipCycle);
     expect(find.text('BACK'), findsNothing);
     expect(find.text('FRONT'), findsOneWidget);
   });
 
-  testWidgets('FlipTile · 末槽位错峰翻面（窗口后移不越界）', (tester) async {
-    final last = IaMotion.tileFlipMaxItems - 1;
-    final atBack = IaMotion.tileFlipLead +
-        IaMotion.tileFlipStagger * last +
-        IaMotion.tileFlip +
-        (IaMotion.tileFlipHold ~/ 2);
+  testWidgets('FlipTile · 随机起点翻面（种子确定化，窗口不越界）', (tester) async {
+    const seed = 7;
+    final start = flipStartFor(math.Random(seed));
+    final atBack = start + IaMotion.tileFlip + (IaMotion.tileFlipHold ~/ 2);
     expect(atBack < IaMotion.tileFlipCycle, isTrue,
-        reason: '末槽位窗口必须落在周期内');
+        reason: '随机窗口必须整段落在周期内（尾端封顶）');
 
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: FlipTile(
-          index: last,
+          index: 0,
+          random: math.Random(seed),
           back: const Text('BACK'),
           child: const Text('FRONT'),
         ),
@@ -206,15 +209,12 @@ void main() {
     ));
     await tester.pump();
 
-    // 未到自己的错峰窗口：仍是正面
-    await tester
-        .pump(IaMotion.tileFlipLead + IaMotion.tileFlipStagger * last ~/ 2);
+    // 未到自己的随机起点：仍是正面
+    await tester.pump(Duration(microseconds: start.inMicroseconds ~/ 2));
     expect(find.text('BACK'), findsNothing);
 
     // 进入窗口（背面停留中段）：翻面
-    await tester.pump(IaMotion.tileFlipStagger * last ~/ 2 +
-        IaMotion.tileFlip +
-        (IaMotion.tileFlipHold ~/ 2));
+    await tester.pump(atBack - Duration(microseconds: start.inMicroseconds ~/ 2));
     expect(find.text('BACK'), findsOneWidget);
 
     // 周期收尾翻回

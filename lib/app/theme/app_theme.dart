@@ -19,12 +19,15 @@ class ZuneScrollBehavior extends MaterialScrollBehavior {
       const ClampingScrollPhysics();
 }
 
-/// 构建主题。[accent] 为用户选定的 WP 色板色值；[brightness] 定亮/暗态
-/// （design_tokens 的 IaColors.apply 由 app 根先行调用——本函数与全部
-/// 组件读到的都是同一态）。
+/// 构建主题。[accent] 为用户选定的 WP 色板色值；[brightness] 定亮/暗态。
+/// 全部令牌色按**参数态**取色（IaColors.paletteFor）——theme/darkTheme
+/// 两对象恒为各自态的成对配色，MaterialApp 依 themeMode 二选一，不再
+/// 依赖全局静态态的时序（IaColors.apply 仍由 app 根先行调用，供组件级
+/// IaColors.* 取色与生效主题态保持一致）。
 ThemeData buildIaTheme(
     {required Color accent, required IaBrightness brightness}) {
   final p = IaPalette(accent: accent);
+  final set = IaColors.paletteFor(brightness);
   final isDark = brightness == IaBrightness.dark;
   final schemeBrightness =
       isDark ? Brightness.dark : Brightness.light;
@@ -32,15 +35,15 @@ ThemeData buildIaTheme(
   final colorScheme = ColorScheme(
     brightness: schemeBrightness,
     primary: p.accent,
-    onPrimary: p.onAccent,
+    onPrimary: set.onAccent,
     secondary: p.accent,
-    onSecondary: p.onAccent,
-    surface: p.canvas,
-    onSurface: p.textHi,
-    surfaceContainerHighest: p.canvas,
-    onSurfaceVariant: p.textMid,
-    outline: p.hairlineStrong,
-    error: p.error,
+    onSecondary: set.onAccent,
+    surface: set.canvas,
+    onSurface: set.textHi,
+    surfaceContainerHighest: set.canvas,
+    onSurfaceVariant: set.textMid,
+    outline: set.hairlineStrong,
+    error: set.error,
     onError: Colors.white,
   );
 
@@ -48,30 +51,30 @@ ThemeData buildIaTheme(
     useMaterial3: true,
     brightness: schemeBrightness,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: p.canvas,
-    canvasColor: p.canvas,
+    scaffoldBackgroundColor: set.canvas,
+    canvasColor: set.canvas,
     extensions: [p],
     // Zune 没有 Material 水波纹：点按只让 accent 微微透出，保持画面安静。
     splashFactory: NoSplash.splashFactory,
     highlightColor: p.accent.withValues(alpha: 0.06),
     hoverColor: p.accent.withValues(alpha: 0.05),
     focusColor: p.accent.withValues(alpha: 0.08),
-    iconTheme: IconThemeData(color: p.textMid, size: 22),
+    iconTheme: IconThemeData(color: set.textMid, size: 22),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
-      foregroundColor: p.textHi,
+      foregroundColor: set.textHi,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.canvas,
-      modalBackgroundColor: p.canvas,
+      backgroundColor: set.canvas,
+      modalBackgroundColor: set.canvas,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: p.canvas,
+      backgroundColor: set.canvas,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(),
     ),
@@ -79,7 +82,7 @@ ThemeData buildIaTheme(
       thickness: const WidgetStatePropertyAll(0),
       thumbVisibility: const WidgetStatePropertyAll(false),
       radius: Radius.zero,
-      thumbColor: WidgetStatePropertyAll(p.textLow),
+      thumbColor: WidgetStatePropertyAll(set.textLow),
     ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: p.accent,
@@ -89,10 +92,10 @@ ThemeData buildIaTheme(
     inputDecorationTheme: InputDecorationTheme(
       filled: false,
       hintStyle: TextStyle(
-          color: p.textLow,
+          color: set.textLow,
           fontWeight: IaType.light),
       enabledBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: p.hairlineStrong),
+        borderSide: BorderSide(color: set.hairlineStrong),
       ),
       focusedBorder: UnderlineInputBorder(
         borderSide: BorderSide(color: p.accent),
@@ -102,28 +105,28 @@ ThemeData buildIaTheme(
     ),
     sliderTheme: SliderThemeData(
       activeTrackColor: p.accent,
-      inactiveTrackColor: p.hairlineStrong,
+      inactiveTrackColor: set.hairlineStrong,
       thumbColor: p.accent,
       trackHeight: 2,
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
     ),
     dividerTheme: DividerThemeData(
-        color: p.hairline, thickness: IaSpacing.hairline, space: 1),
+        color: set.hairline, thickness: IaSpacing.hairline, space: 1),
     listTileTheme: ListTileThemeData(
-      iconColor: p.textMid,
+      iconColor: set.textMid,
       titleTextStyle: TextStyle(
-          fontSize: IaType.list, color: p.textHi, fontWeight: IaType.regular),
+          fontSize: IaType.list, color: set.textHi, fontWeight: IaType.regular),
       subtitleTextStyle: TextStyle(
-          fontSize: 14, color: p.textMid, fontWeight: IaType.regular),
+          fontSize: 14, color: set.textMid, fontWeight: IaType.regular),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: p.accent),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: p.textHi,
-        side: BorderSide(color: p.hairlineStrong),
+        foregroundColor: set.textHi,
+        side: BorderSide(color: set.hairlineStrong),
         shape: const RoundedRectangleBorder(),
       ),
     ),
@@ -138,8 +141,8 @@ ThemeData buildIaTheme(
     ),
     chipTheme: ChipThemeData(
       backgroundColor: Colors.transparent,
-      side: BorderSide(color: p.hairlineStrong),
-      labelStyle: TextStyle(fontSize: 14, color: p.textHi),
+      side: BorderSide(color: set.hairlineStrong),
+      labelStyle: TextStyle(fontSize: 14, color: set.textHi),
       shape: const RoundedRectangleBorder(),
     ),
     progressIndicatorTheme:

@@ -72,12 +72,6 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
               padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: IaSpacing.xs),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

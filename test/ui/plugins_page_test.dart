@@ -60,6 +60,18 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
+  // 翻出窗口逐片随机（起点 1.2~6.56s）：步进扫描命中背面可见窗
+  // （~2.8s ≫ 100ms 步长，不会跳过；12s 预算 ≥ 10s 周期，必命中）
+  Future<bool> stepUntil(WidgetTester tester, bool Function() hit) async {
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (hit()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   testWidgets('插件页 · 磁贴墙：无返回钮，封面面图形，反转后铭牌面名称/版本', (tester) async {
     await phone(tester);
     await tester.pumpWidget(_app(PluginsState(installed: [
@@ -80,13 +92,19 @@ void main() {
     expect(find.byIcon(Icons.add), findsOneWidget);
     expect(find.text('添加插件'), findsOneWidget);
 
-    // 磁贴反转（首翻 ≤3.2s，第二次翻转 ≥4.2s 才可能）→ 数据视图面：
-    // 名称小字置顶 + 大字版本 + 能力/状态行（墙下不再有说明行）
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('演示源'), findsOneWidget);
+    // 磁贴反转（翻出起点逐片随机）→ 数据视图面：名称小字置顶 + 大字版本
+    // + 能力/状态行（墙下不再有说明行）。两片起点独立，各自扫窗断言。
+    expect(
+        await stepUntil(
+            tester, () => find.text('演示源').evaluate().isNotEmpty),
+        isTrue,
+        reason: '演示源磁贴一周期内必经随机翻面窗口');
     expect(find.text('v1.2.0'), findsOneWidget);
-    expect(find.text('v0.3.1'), findsOneWidget);
+    expect(
+        await stepUntil(
+            tester, () => find.text('v0.3.1').evaluate().isNotEmpty),
+        isTrue,
+        reason: '小工具磁贴一周期内必经随机翻面窗口');
     expect(find.textContaining('已禁用'), findsOneWidget);
   });
 
@@ -100,9 +118,12 @@ void main() {
           caps: ['source']),
     ])));
     await tester.pump();
-    // 翻到铭牌面再按名称点入
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pump(const Duration(milliseconds: 100));
+    // 翻出起点随机 → 扫描到铭牌面再按名称点入
+    expect(
+        await stepUntil(
+            tester, () => find.text('演示源').evaluate().isNotEmpty),
+        isTrue,
+        reason: '一周期内必经随机翻面窗口');
 
     await tester.tap(find.text('演示源'));
     await tester.pumpAndSettle();

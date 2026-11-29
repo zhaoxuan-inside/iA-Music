@@ -219,15 +219,6 @@ class _AccentPickerPageState extends ConsumerState<AccentPickerPage> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
           children: [
-            Row(
-              children: [
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-              ],
-            ),
             const SizedBox(height: IaSpacing.s),
             const PageHeader(
               kicker: '个性化',

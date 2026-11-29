@@ -174,14 +174,19 @@ class _TileWallState extends ConsumerState<TileWall> {
     final pageCfg = config[widget.pageId] ?? const {};
 
     return LayoutBuilder(builder: (context, box) {
-      final unit =
-          (box.maxWidth - widget.spacing * (widget.unitColumns - 1)) /
-              widget.unitColumns;
+      // 最小 unit 自适应：请求列数在窄屏放不下（unit < 120px）→ 自动降列
+      // ——手机上 4 列墙降到 2 列（unit≈174px），内容不再溢出。
+      var columns = widget.unitColumns;
+      while (columns > 1 &&
+          (box.maxWidth - widget.spacing * (columns - 1)) / columns < 120) {
+        columns--;
+      }
+      final unit = (box.maxWidth - widget.spacing * (columns - 1)) / columns;
       final sizes = [
         for (final spec in widget.specs)
           pageCfg[spec.tileId]?.size ?? spec.defaultSize,
       ];
-      final placements = packTiles(sizes, widget.unitColumns);
+      final placements = packTiles(sizes, columns);
       var maxRow = 0;
       for (final pl in placements) {
         maxRow = math.max(maxRow, pl.row + pl.hUnits);
@@ -277,13 +282,25 @@ class _LiveTile extends ConsumerStatefulWidget {
 
 class _LiveTileState extends ConsumerState<_LiveTile> {
   Timer? _editHoldTimer; // 3s 编辑长按（Raw Listener 计，不进竞技场）
+  Timer? _hintTimer; // 按住提示延迟入场（轻点不闪遮罩）
   Offset? _holdOrigin;
   bool _menuOpenedInHold = false;
+  bool _holding = false; // 按住中 → 显「继续按住进编辑」提示（可发现性）
 
   @override
   void dispose() {
     _editHoldTimer?.cancel();
+    _hintTimer?.cancel();
     super.dispose();
+  }
+
+  /// 撤销本轮按守（滚动/拖拽/松手）：提示条与编辑计时一并收掉。
+  void _abortHold() {
+    _editHoldTimer?.cancel();
+    _hintTimer?.cancel();
+    if (mounted && _holding) {
+      setState(() => _holding = false);
+    }
   }
 
   Color get _bg {
@@ -341,10 +358,18 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
                 _holdOrigin = d.position;
                 _menuOpenedInHold = false;
                 _editHoldTimer?.cancel();
+                _hintTimer?.cancel();
+                // 提示条延迟入场：轻点/短按不闪遮罩，按住 600ms 才亮
+                _hintTimer = Timer(const Duration(milliseconds: 600), () {
+                  if (mounted) {
+                    setState(() => _holding = true);
+                  }
+                });
                 _editHoldTimer = Timer(const Duration(seconds: 3), () {
                   if (!mounted) {
                     return;
                   }
+                  _hintTimer?.cancel();
                   if (_menuOpenedInHold && context.mounted) {
                     Navigator.of(context).pop();
                   }
@@ -354,11 +379,11 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
               onPointerMove: (d) {
                 if (_holdOrigin != null &&
                     (d.position - _holdOrigin!).distance > 24) {
-                  _editHoldTimer?.cancel(); // 滚动/拖拽撤销编辑长按
+                  _abortHold(); // 滚动/拖拽撤销编辑长按
                 }
               },
-              onPointerUp: (_) => _editHoldTimer?.cancel(),
-              onPointerCancel: (_) => _editHoldTimer?.cancel(),
+              onPointerUp: (_) => _abortHold(),
+              onPointerCancel: (_) => _abortHold(),
               child: InkWell(
                 key: ValueKey('${widget.pageId}-tile-${spec.tileId}'),
                 onTap: widget.editing
@@ -374,6 +399,35 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
               ),
             ),
           ),
+          // 按住提示条：3s 编辑长按的可发现性 cues（编辑态无意义不显）
+          if (_holding && !widget.editing)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  alignment: Alignment.center,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: IaSpacing.l, vertical: IaSpacing.m),
+                    color: Colors.black.withValues(alpha: 0.72),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('继续按住，进入磁贴编辑',
+                            style: TextStyle(
+                                fontSize: 12.5, color: Colors.white)),
+                        const SizedBox(height: IaSpacing.s),
+                        const SizedBox(
+                          width: 96,
+                          height: 3,
+                          child: LinearProgressIndicator(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (widget.editing) ...[
             // 右上角：定住开关（定住 = 不自动随机翻转；单面磁贴无翻转可定）
             if (spec.name != null)

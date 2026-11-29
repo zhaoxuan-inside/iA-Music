@@ -113,10 +113,6 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
               padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.m, edge.right, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
                   Expanded(
                     child: TextField(
                       autofocus: true,

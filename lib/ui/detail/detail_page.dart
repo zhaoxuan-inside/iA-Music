@@ -106,11 +106,6 @@ class DetailPage extends ConsumerWidget {
               surfaceTintColor: Colors.transparent,
               automaticallyImplyLeading: false,
               toolbarHeight: 48,
-              leading: IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
               actions: [
                 if (type == DetailType.playlist)
                   IconButton(

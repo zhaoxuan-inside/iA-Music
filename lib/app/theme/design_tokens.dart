@@ -40,8 +40,8 @@ abstract final class IaAppearance {
 }
 
 /// 一组完整基板/文字色值（暗态与亮态各一份）。
-class _IaPaletteSet {
-  const _IaPaletteSet({
+class IaPaletteSet {
+  const IaPaletteSet({
     required this.canvas,
     required this.textHi,
     required this.textMid,
@@ -87,7 +87,7 @@ class _IaPaletteSet {
 }
 
 /// 暗态（黑胶金时代原初形态）：纯黑基板 + 白字阶。
-const _IaPaletteSet _darkSet = _IaPaletteSet(
+const IaPaletteSet _darkSet = IaPaletteSet(
   canvas: Color(0xFF000000),
   textHi: Color(0xEBFFFFFF),
   textMid: Color(0x8CFFFFFF),
@@ -106,7 +106,7 @@ const _IaPaletteSet _darkSet = _IaPaletteSet(
 );
 
 /// 亮态（WP 白）：纯白基板 + 黑字阶（accent 不变）。
-const _IaPaletteSet _lightSet = _IaPaletteSet(
+const IaPaletteSet _lightSet = IaPaletteSet(
   canvas: Color(0xFFFFFFFF),
   textHi: Color(0xE6000000),
   textMid: Color(0x8C000000),
@@ -134,7 +134,13 @@ abstract final class IaColors {
 
   static IaBrightness get mode => _mode;
 
-  static _IaPaletteSet get _p => _mode == IaBrightness.light ? _lightSet : _darkSet;
+  static IaPaletteSet get _p => _mode == IaBrightness.light ? _lightSet : _darkSet;
+
+  /// 按参数态取整套成对调色板（不经全局静态）——主题装配用参数态取色，
+  /// 保证 theme/darkTheme 两对象恒为各自态的配色，杜绝「静态态与主题态
+  /// 错位导致模式失灵」这类时序脆弱性。
+  static IaPaletteSet paletteFor(IaBrightness mode) =>
+      mode == IaBrightness.light ? _lightSet : _darkSet;
 
   static Color get canvas => _p.canvas;
 
@@ -327,11 +333,8 @@ abstract final class IaMotion {
   /// 背面停留时长（读完次数/歌名/歌手再翻回）。
   static const Duration tileFlipHold = Duration(milliseconds: 2200);
 
-  /// 翻转周期（每片每周期翻一次，窗口按 [tileFlipStagger] 错峰）。
+  /// 翻转周期（每片每周期翻一次，翻出起点在周期允许窗内逐片独立随机）。
   static const Duration tileFlipCycle = Duration(seconds: 10);
-
-  /// 相邻磁贴的翻转错峰步长（避免整屏齐翻，WP8 磁贴的错落感）。
-  static const Duration tileFlipStagger = Duration(milliseconds: 420);
 
   /// 参与翻转的磁贴上限（常驻动画成本封顶，超出者恒为正面）。
   static const int tileFlipMaxItems = 12;

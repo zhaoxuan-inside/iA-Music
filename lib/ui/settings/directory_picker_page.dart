@@ -100,17 +100,13 @@ class _DirectoryPickerPageState extends ConsumerState<DirectoryPickerPage> {
               padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.m, edge.right, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    icon: Icon(
-                        inRoot
-                            ? Icons.arrow_back_ios_new
-                            : Icons.arrow_upward,
-                        size: 18),
-                    onPressed: inRoot
-                        ? () => Navigator.of(context).maybePop()
-                        : () => _enter(
-                            _current.substring(0, _current.lastIndexOf(Platform.pathSeparator))),
-                  ),
+                  // 无返回键（WP 式：返回走系统手势）；此钮仅用于逐级向上
+                  if (!inRoot)
+                    IconButton(
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      onPressed: () => _enter(_current.substring(
+                          0, _current.lastIndexOf(Platform.pathSeparator))),
+                    ),
                 ],
               ),
             ),

@@ -179,14 +179,6 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
           child: ListView(
             padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ],
-              ),
               const SizedBox(height: IaSpacing.m),
               Text('$pluginName 登录',
                   style: TextStyle(
@@ -311,14 +303,6 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
             padding:
                 EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ],
-              ),
               const SizedBox(height: IaSpacing.m),
               Text('$pluginName 登录',
                   style: TextStyle(

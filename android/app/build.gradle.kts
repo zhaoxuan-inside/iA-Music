@@ -18,12 +18,18 @@ android {
         applicationId = "com.hardstone.iamusic"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // versionCode 用插件原生口径：arm64 = abiIndex(2)×1000 + buildNo
-        // （build 32 → 2032）。历史发版线 2027→2031 与此单调一致；
-        // build.ps1 注释里的「buildNo×1000+2」从未对过账（2026-11 实测：
-        // 自算覆写会被插件前置乘数二次叠加出 34002），文档已校正。
+        // versionCode = pubspec buildNo（非分包包体，无 abiIndex 乘数）。
+        // 历史分包口径 abiIndex×1000+buildNo（2027→2032）随「仅 V8」决策
+        // 一起废止（2026-11-29：通用包实测 106M，单 ABI 59M）。
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // 只发布 arm64-v8a（V8 单 ABI）：真机口径，不再兼容历史机型。
+        // 限定所有插件层原生库（chromaprint/quickjs/tflite/dartjni）的
+        // 打包 ABI——flutter build 的 --target-platform 只管 Dart AOT 与
+        // 引擎，管不到这些。
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -34,9 +40,17 @@ android {
         }
     }
 
-    // Universal APK: arm64-v8a + x86_64（模拟器/全设备统一验证）。
-    // 推理模型不随包分发：在线下载 + data 层 ModelStore 管理
-    // （见 native/PROVENANCE.md；模型加载走普通文件 mmap，无资产压缩问题）。
+    packaging {
+        jniLibs {
+            // 打包期强制排除非 V8 原生库（ndk.abiFilters 对 AAR 预编译 so
+            // 不可靠——AGP 历史坑位；此处是最终产物层面的硬保证）。
+            excludes += setOf("lib/armeabi-v7a/**", "lib/x86_64/**")
+        }
+    }
+
+    // 推理模型随包分发（assets/models/yamnet.tflite，批次⑥）；
+    // 工件与哈希见 native/PROVENANCE.md（模型加载走普通文件 mmap，
+    // 无资产压缩问题）。
 }
 
 dependencies {
