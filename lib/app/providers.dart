@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -260,28 +261,68 @@ final modelStoreProvider = FutureProvider<ModelStore>((ref) async {
   return ModelStore(ref.watch(dbProvider), dirs.models);
 });
 
+/// 当前生效的嵌入模型标识（向量池/向量行的 model 列口径）。
+/// 内置 yamnet-1024-v1；手动更换的自定义模型按 `custom-<hash8>` 切换。
+final activeModelIdProvider = FutureProvider<String>((ref) async {
+  final settings = ref.watch(settingsServiceProvider);
+  final custom = await settings.getString(kEmbeddingModelActiveKey);
+  return (custom == null || custom.isEmpty) ? kEmbeddingModel : custom;
+});
+
+/// 嵌入模型路径就绪位：按当前生效 id 解析——登记行直读；内置模型缺登记
+/// 时走 资产出位 → 在线兜底（发行包自带，正常零下载）。自定义模型文件
+/// 丢失 → null（端口不可用，诊断可见，恢复内置即愈）。
+final embeddingModelPathProvider = FutureProvider<String?>((ref) async {
+  final store = await ref.watch(modelStoreProvider.future);
+  final mid = await ref.watch(activeModelIdProvider.future);
+  final row = await store.readyModel(mid);
+  if (row != null && File(row.filePath).existsSync()) {
+    return row.filePath;
+  }
+  if (mid != kEmbeddingModel) {
+    return null; // 自定义模型文件被删 → 端口不可用（存储页可恢复内置）
+  }
+  final settings = ref.watch(settingsServiceProvider);
+  final urlOverride = await settings.getString(kEmbeddingModelUrlKey);
+  try {
+    // 内置资产出位（一次性幂等，正常零下载）→ 在线兜底（资产缺失面）
+    final bundled = await store.ensureBundled(
+      id: kEmbeddingModel,
+      loadBytes: () async => (await rootBundle
+              .load('assets/models/yamnet.tflite'))
+          .buffer
+          .asUint8List(),
+      expectedSha256: kEmbeddingModelSha256,
+      sizeBytes: kEmbeddingModelBytes,
+    );
+    if (bundled != null) {
+      return bundled;
+    }
+    return await store.ensureReady(
+      id: kEmbeddingModel,
+      url: (urlOverride == null || urlOverride.isEmpty)
+          ? kEmbeddingModelUrl
+          : urlOverride,
+      sha256: kEmbeddingModelSha256,
+      sizeBytes: kEmbeddingModelBytes,
+    );
+  } on Object catch (e) {
+    // 下载/校验失败原文进诊断（data 层不碰日志域，组合根中继）
+    unawaited(ref.read(diagnosticsProvider.notifier).record('模型下载', e));
+    return null;
+  }
+});
+
 /// 音频嵌入端口（LiteRT + YAMNet 推理；模型文件管理在 data 层 ModelStore，
 /// 经 resolveModel 回调接线——inference 不知存储与下载的存在）。
 /// 不可用链：模型未下载/下载失败/原生侧缺失/模型装载失败 → null，
 /// 补全管线按「端口不可用」会话级禁用向量轮，下一轮 runOnce 重试。
 final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
-  final store = await ref.watch(modelStoreProvider.future);
-  final settings = ref.watch(settingsServiceProvider);
   return LitertYamnetAdapter(resolveModel: () async {
-    final urlOverride = await settings.getString(kEmbeddingModelUrlKey);
     try {
-      return await store.ensureReady(
-        id: kEmbeddingModel,
-        url: (urlOverride == null || urlOverride.isEmpty)
-            ? kEmbeddingModelUrl
-            : urlOverride,
-        sha256: kEmbeddingModelSha256,
-        sizeBytes: kEmbeddingModelBytes,
-      );
+      return await ref.read(embeddingModelPathProvider.future);
     } on Object catch (e) {
-      // 下载/校验失败原文进诊断（data 层不碰日志域，组合根中继）
-      unawaited(
-          ref.read(diagnosticsProvider.notifier).record('模型下载', e));
+      unawaited(ref.read(diagnosticsProvider.notifier).record('模型下载', e));
       return null;
     }
   });
@@ -296,11 +337,14 @@ final enrichmentServiceProvider = FutureProvider<EnrichmentService>((ref) async 
   final dirs = await ref.watch(cacheDirsProvider.future);
   final fp = await ref.watch(fingerprintPortProvider.future);
   final emb = await ref.watch(embeddingPortProvider.future);
+  final cover = await ref.watch(coverChainProvider.future);
   return EnrichmentService(ref.watch(dbProvider),
       ref.watch(lyricSearchProvider),
       cacheDir: dirs.lyrics,
       nlp: const QueryNlp(),
       fingerprintPort: fp,
       embeddingPort: emb,
-      acoustid: ref.watch(acoustidClientProvider));
+      acoustid: ref.watch(acoustidClientProvider),
+      coverChain: cover,
+      resolveModel: () => ref.read(embeddingModelPathProvider.future));
 });

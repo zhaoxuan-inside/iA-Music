@@ -308,7 +308,7 @@ List<ParseOut> parseChunk(String rootPath, List<String> rels) {
         album: (m.album ?? '').trim(),
         genre: m.genres.isEmpty ? '' : m.genres.first.trim(),
         needsMeta: needsMeta,
-        trackNo: m.trackNumber ?? 0,
+        trackNo: m.trackNumber ?? leadingTrackNo(fileBase) ?? 0,
         durationMs: m.duration?.inMilliseconds ?? 0,
         sizeBytes: bytes.length,
         hash: hash,

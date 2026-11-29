@@ -58,7 +58,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                   height: 1,
                   fontWeight: IaType.light,
                   letterSpacing: -8,
-                  color: Colors.white.withValues(alpha: 0.035),
+                  color: IaColors.raise,
                 ),
               ),
             ),

@@ -50,7 +50,7 @@ class MiniPlayer extends ConsumerWidget {
         onTap: onOpen,
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.94),
+            color: IaColors.panel,
             border: Border(
               top: BorderSide(color: IaColors.hairlineStrong),
             ),

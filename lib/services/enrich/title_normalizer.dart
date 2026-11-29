@@ -145,3 +145,15 @@ NormalizedTitle normalizeTitle(
       title: source,
       artist: (!hadArtistTag && artist.isNotEmpty) ? artist : null);
 }
+
+/// 文件基名的前导曲号：『01 - 晴天』→1、『07.夜曲』→7；『16月6日』→null
+/// （数字后必须跟分隔符/空白才算曲号，与去曲号规则同口径；上限 3 位）。
+/// 纯函数 isolate 安全——扫描入库与补全轮共用的音轨号种子源。
+int? leadingTrackNo(String base) {
+  final m = RegExp(r'^(\d{1,3})[\s._\-–—]').firstMatch(base.trim());
+  if (m == null) {
+    return null;
+  }
+  final n = int.parse(m.group(1)!);
+  return n > 0 ? n : null;
+}

@@ -15,10 +15,13 @@ import 'vector_providers.dart';
 
 /// 听法取材与浏览查询的真实数据门面（UI 只调方法，不触库）。
 class ListenLibrary {
-  ListenLibrary(this._db, this._playlistDao);
+  ListenLibrary(this._db, this._playlistDao, {this.activeModelId});
 
   final IaDatabase _db;
   final PlaylistDao _playlistDao;
+
+  /// 当前生效嵌入模型解析（手动更换后相似电台自动跟随新模型池）。
+  final Future<String> Function()? activeModelId;
 
   /// 随缘听歌取材：全库可用曲目。
   Future<List<Track>> all() => _db.libraryDao.availableTracks();
@@ -47,7 +50,8 @@ class ListenLibrary {
   /// 向量补全是后台增量，个人库规模全量重读 <10ms）。
   /// 种子无向量或全库无向量 → 空表（UI 引导先跑补全）。
   Future<List<Track>> similarTo(int trackId, {int limit = 24}) async {
-    final rows = await _db.vectorDao.allVectors(kEmbeddingModel);
+    final mid = await (activeModelId?.call() ?? Future.value(kEmbeddingModel));
+    final rows = await _db.vectorDao.allVectors(mid);
     final vecs = <int, Float32List>{};
     for (final r in rows) {
       if (r.dim != kEmbeddingDim) {

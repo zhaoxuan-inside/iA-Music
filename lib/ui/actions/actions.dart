@@ -128,7 +128,7 @@ Future<void> _confirmDeleteTrack(
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.black,
+      backgroundColor: IaColors.panel,
       shape: const RoundedRectangleBorder(),
       title: Text(
         '删除「${track.title}」？',

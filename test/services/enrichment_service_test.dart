@@ -121,6 +121,37 @@ void main() {
     expect(t.needsMeta, isFalse);
   });
 
+  test('音轨号种子：文件名前导曲号回种（已有曲号不覆盖）', () async {
+    final rootId = await db.libraryDao.addRoot('/music2');
+    await db.libraryDao.upsertScannedBatch([
+      TrackUpsert(
+        rootId: rootId,
+        relPath: '07 - 夜曲.mp3',
+        path: '/music2/07 - 夜曲.mp3',
+        title: '夜曲',
+        artist: '',
+        album: '',
+        genre: '',
+        needsMeta: true,
+        trackNo: 0,
+        durationMs: 60000,
+        sizeBytes: 10,
+        contentHash: 'h-night',
+        audioFormat: 'mp3',
+      ),
+    ]);
+    await service.enrichPending(limit: 20);
+    final row = await (db.select(db.tracks)
+          ..where((x) => x.title.equals('夜曲')))
+        .getSingle();
+    expect(row.trackNo, 7, reason: '文件名前导曲号回种（AcoustID releases 稀缺时的主力源）');
+    // 投名状：tag 已有曲号 3 → 文件名无曲号（t2）也不动
+    final tagged = await (db.select(db.tracks)
+          ..where((x) => x.title.equals('投名状 (Live)')))
+        .getSingle();
+    expect(tagged.trackNo, 3, reason: '已有曲号不被种子覆盖');
+  });
+
   test('无候选也标记已尝试（enrichedAt），不再无限重试', () async {
     await service.enrichPending(limit: 20);
     final t = await trackByTitle('好听的歌');
@@ -206,6 +237,21 @@ void main() {
     expect(v, isNotNull);
     expect(v!.model, kEmbeddingModel);
     expect(v.dim, kEmbeddingDim);
+  });
+
+  test('向量轮：自定义模型 id 入账（换模型即换池，旧模型池不动）', () async {
+    final svc = EnrichmentService(db, _FakeLyrics(),
+        cacheDir: cacheDir.path, embeddingPort: _FakeEmbeddingPort());
+
+    final (ok, completed) =
+        await svc.embedPending(limit: 20, modelId: 'custom-abc123');
+    expect((ok, completed), (3, 3));
+    expect(await db.vectorDao.allVectors('custom-abc123'), hasLength(3),
+        reason: '向量行按当前生效模型 id 落账');
+    expect(await db.vectorDao.countWithoutVector(model: 'custom-abc123'), 0,
+        reason: '自定义池已清');
+    expect(await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 3,
+        reason: '内置模型池不受换模型影响（旧向量保留可回切）');
   });
 
   test('向量轮：曲目级失败记账留池（三败出池），不禁用端口', () async {
@@ -301,9 +347,8 @@ void main() {
 
     final stages = await db.libraryDao.watchEnrichStages().first;
     final album = stages.firstWhere((s) => s.label == '专辑');
-    // 好听的歌/投名状：文字链确认无（灰档×2）；坏掉的歌：网络错未结案（失败桶）
-    expect((album.done, album.missed, album.failed, album.total),
-        (0, 2, 1, 3));
+    // 好听的歌/投名状：文字链确认无（搜索不到归入失败×2）；坏掉的歌：网络错未结案（失败桶）
+    expect((album.done, album.failed, album.total), (0, 3, 3));
   });
 }
 

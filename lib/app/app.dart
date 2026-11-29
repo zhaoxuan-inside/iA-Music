@@ -14,6 +14,7 @@ import '../state/enrich_controller.dart';
 import '../state/settings_controller.dart';
 import '../ui/onboarding/onboarding_page.dart';
 import '../ui/shell/hub_shell.dart';
+import '../ui/splash/film_splash.dart';
 import 'theme/app_theme.dart';
 import 'theme/design_tokens.dart';
 
@@ -104,7 +105,8 @@ class _IaAppState extends ConsumerState<IaApp> with WidgetsBindingObserver {
       home: !settings.loaded
           ? const SizedBox.shrink()
           : settings.onboardingDone
-              ? const HubShell()
+              // 冷启动开屏：WP 锁屏口径的胶片页盖在主界面上，点按/播完揭幕
+              ? const FilmSplashGate(child: HubShell())
               : const OnboardingPage(),
     );
   }

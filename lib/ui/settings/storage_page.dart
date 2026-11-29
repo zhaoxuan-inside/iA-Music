@@ -5,12 +5,18 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/config/embedding_config.dart';
+import '../../app/providers.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../state/diagnostics.dart';
+import '../../state/enrich_controller.dart';
 import '../../state/library_providers.dart';
 import '../../state/scan_controller.dart';
 import '../components/kit/scan_ring.dart';
@@ -34,7 +40,124 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
     final count = ref.watch(trackCountProvider).value ?? 0;
     final roots = ref.watch(rootsProvider).value ?? const [];
     final scan = ref.watch(scanProvider);
+    final activeModelIdAsync =
+        ref.watch(activeModelIdProvider).value ?? kEmbeddingModel;
     final p = Theme.of(context).extension<IaPalette>()!;
+
+    /// 嵌入模型管理面：当前模型信息 + 更换本地 .tflite + 恢复内置。
+    /// 更换按内容哈希登记（custom-<hash8>）——向量池按 model 列过滤，
+    /// 换 id 即换池，旧向量保留、重跑补全自动重算；维度不符的模型会在
+    /// 首次 embed 时端口级禁用（向量中断给明原因），恢复内置即愈。
+    Future<void> modelSheet() async {
+      final store = await ref.read(modelStoreProvider.future);
+      final settings = ref.read(settingsServiceProvider);
+      final current = await settings.getString(kEmbeddingModelActiveKey);
+      if (!context.mounted) {
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        shape: const RoundedRectangleBorder(),
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(IaSpacing.l),
+                decoration: BoxDecoration(
+                    border: Border(
+                        top: BorderSide(
+                            color: Theme.of(sheetCtx)
+                                .extension<IaPalette>()!
+                                .accent,
+                            width: 2))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('嵌入模型',
+                        style: TextStyle(
+                            fontSize: IaType.menu,
+                            fontWeight: IaType.light,
+                            color: IaColors.textHi)),
+                    const SizedBox(height: IaSpacing.xs),
+                    Text(
+                        (current == null || current.isEmpty)
+                            ? '内置 YAMNet · yamnet-1024-v1'
+                            : '自定义 · $current',
+                        style: TextStyle(
+                            fontSize: 13, color: IaColors.textMid)),
+                    Text('需兼容 YAMNet 口径（15600 输入 / 1024 维输出）',
+                        style: TextStyle(
+                            fontSize: 11.5, color: IaColors.textLow)),
+                  ],
+                ),
+              ),
+              ListTile(
+                title: const Text('更换模型文件（本地 .tflite）'),
+                subtitle: const Text('按内容哈希登记为自定义模型'),
+                onTap: () async {
+                  Navigator.of(sheetCtx).pop();
+                  final files = await FilePicker.pickFiles(
+                      type: FileType.custom, allowedExtensions: ['tflite']);
+                  final path = files.singleOrNull?.path;
+                  if (path == null) {
+                    return;
+                  }
+                  try {
+                    final bytes = await File(path).readAsBytes();
+                    final digest =
+                        crypto.sha256.convert(bytes).toString();
+                    final id = 'custom-${digest.substring(0, 8)}';
+                    final saved = await store.ensureBundled(
+                        id: id,
+                        loadBytes: () async => bytes,
+                        expectedSha256: digest,
+                        sizeBytes: bytes.length,
+                        source: 'local:${path.split('/').last}');
+                    if (saved == null) {
+                      throw Exception('模型落盘失败');
+                    }
+                    await settings.setString(
+                        kEmbeddingModelActiveKey, id);
+                    ref.invalidate(activeModelIdProvider);
+                    ref.invalidate(embeddingModelPathProvider);
+                    ref.invalidate(enrichStagesProvider);
+                    if (context.mounted) {
+                      showWpToast(context,
+                          title: '嵌入模型', message: '已切换：$id（重跑补全重算向量）');
+                    }
+                  } on Object catch (e) {
+                    if (context.mounted) {
+                      showWpToast(context,
+                          title: '嵌入模型 · 更换失败',
+                          message: '$e',
+                          isError: true);
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                title: const Text('恢复内置 YAMNet'),
+                subtitle: const Text('旧自定义向量保留，不再使用'),
+                onTap: () async {
+                  Navigator.of(sheetCtx).pop();
+                  await settings.setString(kEmbeddingModelActiveKey, '');
+                  ref.invalidate(activeModelIdProvider);
+                  ref.invalidate(embeddingModelPathProvider);
+                  ref.invalidate(enrichStagesProvider);
+                  if (context.mounted) {
+                    showWpToast(context,
+                        title: '嵌入模型', message: '已恢复内置 YAMNet（重跑补全重算向量）');
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     Future<void> add() async {
       final ok =
@@ -183,6 +306,48 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
               color: p.accent,
             ),
           ],
+          const SizedBox(height: IaSpacing.xl),
+          const SectionLabel('嵌入模型'),
+          const SizedBox(height: IaSpacing.m),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: modelSheet,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: IaSpacing.m, vertical: IaSpacing.l),
+                decoration: BoxDecoration(
+                    border:
+                        Border(bottom: BorderSide(color: IaColors.hairline))),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('当前模型',
+                              style: TextStyle(
+                                  fontSize: IaType.list,
+                                  color: IaColors.textHi)),
+                          const SizedBox(height: IaSpacing.xs),
+                          Text(
+                              activeModelIdAsync == kEmbeddingModel
+                                  ? '内置 YAMNet · yamnet-1024-v1'
+                                  : '自定义 · $activeModelIdAsync',
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: IaColors.textLow)),
+                        ],
+                      ),
+                    ),
+                    Text('更换 ›',
+                        style: TextStyle(
+                            fontSize: 13.5, color: p.accent)),
+                  ],
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: IaSpacing.xl),
           const SectionLabel('曲库统计'),
           const SizedBox(height: IaSpacing.m),

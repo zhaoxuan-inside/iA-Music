@@ -7,6 +7,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -61,6 +62,56 @@ class ModelStore {
     future.whenComplete(() => _inFlight.remove(id));
     return future;
   }
+
+  /// 内置/本地模型出位：字节源 → modelsDir 落盘 + 登记（幂等；已登记且
+  /// 文件在即零拷贝回路径）。[loadBytes] 注入读取（组合根 rootBundle /
+  /// 文件读取；测试注入字节）——长度守卫 + sha256，不符判废（与在线下载
+  /// 同款纪律）。[source] 记入 model_files.url（built-in/local 出处可查）。
+  /// 失败 → null（长度/哈希不符——损坏面，进诊断）。
+  Future<String?> ensureBundled({
+    required String id,
+    required Future<Uint8List> Function() loadBytes,
+    required String expectedSha256,
+    required int sizeBytes,
+    String source = 'built-in',
+  }) async {
+    final row = await _dao.readyModel(id);
+    if (row != null &&
+        row.sha256 == expectedSha256 &&
+        File(row.filePath).existsSync()) {
+      return row.filePath;
+    }
+    if (row != null) {
+      await _dao.forget(id);
+    }
+    try {
+      final bytes = await loadBytes();
+      if (bytes.length != sizeBytes) {
+        throw Exception('内置模型长度不符：${bytes.length} != $sizeBytes');
+      }
+      final digest = sha256.convert(bytes).toString();
+      if (digest != expectedSha256) {
+        throw Exception('内置模型哈希不符：$digest');
+      }
+      final tmp = File('$_modelsDir/$id.bundled.tmp');
+      await tmp.parent.create(recursive: true);
+      await tmp.writeAsBytes(bytes, flush: true);
+      final target = File('$_modelsDir/$id.tflite');
+      await tmp.rename(target.path);
+      await _dao.markReady(
+          id: id,
+          url: source,
+          sha256: expectedSha256,
+          filePath: target.path,
+          sizeBytes: sizeBytes);
+      return target.path;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 登记行透传（组合根按当前生效 id 取路径——自定义模型直读登记面）。
+  Future<ModelFileRow?> readyModel(String id) => _dao.readyModel(id);
 
   Future<String?> _ensureReady({
     required String id,

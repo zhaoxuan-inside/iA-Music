@@ -394,8 +394,30 @@ void main() {
     });
   });
 
-  group('补全阶段口径（歌词行 有词/无词 拆分）', () {
-    test('lyricsAt 已结论无词 → 无词档；落 lyrics_meta → 有词；none 孤儿行不算有词',
+  group('封面轮池（存活 ∩ 无记账封面）', () {
+    test('coverPending/countWithoutCover：记账出池，全失败留池', () async {
+      final dao = db.libraryDao;
+      final r = await root('/music');
+      await dao.upsertScannedBatch([
+        upsert(r, 'has.mp3', title: '有封面'),
+        upsert(r, 'none.mp3', title: '无封面'),
+      ]);
+      final rows = await dao.coverPending(limit: 10);
+      expect(rows, hasLength(2), reason: '初始全在池');
+      expect(await dao.countWithoutCover(), 2);
+
+      // 有封面记账 → 出池
+      final has = rows.singleWhere((t) => t.relPath == 'has.mp3');
+      await dao.updateCover(has.id, '/cache/cover_has.jpg');
+      expect(await dao.coverPending(limit: 10), hasLength(1));
+      expect(await dao.countWithoutCover(), 1);
+      final left = await dao.coverPending(limit: 10);
+      expect(left.single.relPath, 'none.mp3');
+    });
+  });
+
+  group('补全阶段口径（歌词行三态：搜索不到归入失败）', () {
+    test('lyricsAt 已结论无词 → 失败档；落 lyrics_meta → 成功；none 孤儿行不算成功；重试可翻案',
         () async {
       final dao = db.libraryDao;
       final r = await root('/music');
@@ -411,12 +433,12 @@ void main() {
           ss.singleWhere((s) => s.label == '歌词');
 
       // 两首都结论（确认无匹配路径同样打 lyricsAt）但都没拿到词：
-      // 成功=0、无词=2——旧口径这里会虚报「成功 2」
+      // 成功=0、失败=2——搜索不到归入失败（旧灰档口径虚悬于三态之外）
       await dao.applyEnrichment(id: have.id, title: '甲', artist: 'A');
       await dao.applyEnrichment(id: miss.id, title: '乙', artist: 'B');
       var lyrics = lyricsOf(await dao.watchEnrichStages().first);
       expect(lyrics.done, 0);
-      expect(lyrics.missed, 2);
+      expect(lyrics.failed, 2);
       expect(lyrics.pending, 0, reason: '已结论的行不算等待');
 
       // 补全拿到词（lyrics_meta 记账）→ 转为有词
@@ -429,9 +451,9 @@ void main() {
           ));
       lyrics = lyricsOf(await dao.watchEnrichStages().first);
       expect(lyrics.done, 1);
-      expect(lyrics.missed, 1);
+      expect(lyrics.failed, 1);
 
-      // kind='none' 的偏移孤儿行（setOffset 无词时产生）不升为有词
+      // kind='none' 的偏移孤儿行（setOffset 无词时产生）不升为成功
       await db.lyricsDao.upsert(
           miss.id,
           LyricsMetaCompanion.insert(
@@ -440,7 +462,19 @@ void main() {
           ));
       lyrics = lyricsOf(await dao.watchEnrichStages().first);
       expect(lyrics.done, 1);
-      expect(lyrics.missed, 1, reason: 'none 行不算有词，已结论仍归无词');
+      expect(lyrics.failed, 1, reason: 'none 行不算成功，已结论仍归失败');
+
+      // 手动重试复位：无产出行重新开池（needsMeta/enrichedAt/阶段时刻全清）
+      // ——失败档必须能被「重试全部失败项」触达
+      await dao.resetForRetry();
+      final reopened = await dao.watchNeedsEnrichment(limit: 5).first;
+      expect(reopened.length, 2, reason: '两行都回到待补全池');
+      lyrics = lyricsOf(await dao.watchEnrichStages().first);
+      expect(lyrics.failed, 0, reason: '重开后失败档清零');
+      // have 的歌词缓存（lyrics_meta）仍在——重跑期间仍计成功；
+      // miss（none 孤儿行）无词 → 回到等待档
+      expect(lyrics.done, 1);
+      expect(lyrics.pending, 1);
     });
   });
 
@@ -602,10 +636,10 @@ void main() {
       await dao.bumpEnrichAttempts(by['A3']!.id);
 
       final al = await row('专辑');
-      expect((al.done, al.missed, al.failed, al.total), (1, 1, 1, 3),
-          reason: 'done=有专辑；missed=确认无灰档；failed=失败桶未结论');
+      expect((al.done, al.failed, al.total), (1, 2, 3),
+          reason: 'done=有专辑；failed=确认无（搜索不到归入失败）+失败桶未结论');
       final tr = await row('音轨');
-      expect((tr.done, tr.missed, tr.failed, tr.total), (1, 1, 1, 3),
+      expect((tr.done, tr.failed, tr.total), (1, 2, 3),
           reason: '口径与专辑行同构');
     });
   });

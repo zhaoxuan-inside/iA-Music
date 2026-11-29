@@ -62,13 +62,17 @@ void main() {
   late ProviderContainer container;
   late Directory cacheDir;
 
-  ProviderContainer buildContainer({EmbeddingPort? embeddingPort}) {
+  ProviderContainer buildContainer(
+      {EmbeddingPort? embeddingPort,
+      Future<String?> Function()? resolveModel}) {
     return ProviderContainer(overrides: [
       dbProvider.overrideWithValue(db),
       // 覆盖组合根的补全服务：不触指纹/网络，纯文字链在内存库上跑
       enrichmentServiceProvider.overrideWith((ref) async => EnrichmentService(
           db, _NoMatchLyrics(),
-          cacheDir: cacheDir.path, embeddingPort: embeddingPort)),
+          cacheDir: cacheDir.path,
+          embeddingPort: embeddingPort,
+          resolveModel: resolveModel)),
       // 诊断同步捕获：断言与 unawaited 记录无竞态
       diagnosticsProvider.overrideWith(_CapturingDiag.new),
     ]);
@@ -187,6 +191,40 @@ void main() {
     expect(
         await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 0,
         reason: '向量已落账');
+  });
+
+  test('向量轮：模型不可用 → 诚实中断（明确原因，不进逐曲 embed）', () async {
+    container.dispose();
+    container = buildContainer(
+        embeddingPort: _FakeEmbeddingPort(), resolveModel: () async => null);
+    final rootId = await db.libraryDao.addRoot('/music');
+    await db.libraryDao.upsertScannedBatch([
+      TrackUpsert(
+        rootId: rootId,
+        relPath: 't5.mp3',
+        path: '/music/t5.mp3',
+        title: '无模型歌',
+        artist: '',
+        album: '',
+        genre: '',
+        needsMeta: true,
+        trackNo: 5,
+        durationMs: 60000,
+        sizeBytes: 10,
+        contentHash: 'h5',
+        audioFormat: 'mp3',
+      ),
+    ]);
+
+    await container.read(enrichProvider.notifier).resumeIfNeeded();
+
+    final st = container.read(enrichProvider);
+    expect(st.running, isFalse);
+    expect(st.lastSummary, contains('向量中断'),
+        reason: '模型不可用给明确中断原因（0/0/0「一直没执行」的根治）');
+    expect(st.lastSummary, contains('嵌入模型不可用'));
+    expect(await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 1,
+        reason: '不消耗向量池（未逐曲烧解码）');
   });
 
   test('向量轮：端口缺失时整段跳过（不出假「向量中断」）', () async {

@@ -23,6 +23,11 @@ const String kEmbeddingModelUrl =
 /// 下载源覆盖键（settings KV；空串/缺省 = 用 [kEmbeddingModelUrl]）。
 const String kEmbeddingModelUrlKey = 'models.yamnet.url';
 
+/// 当前生效模型标识键（settings KV；空串/缺省 = 内置 [kEmbeddingModel]）。
+/// 手动更换的自定义模型按 `custom-<hash8>` 登记并切到这里——向量池/向量行
+/// 按 model 列过滤，换 id 即换池（旧向量保留，重跑补全自动重算）。
+const String kEmbeddingModelActiveKey = 'models.embedding.active';
+
 /// 内容完整性锚——下载后逐字节 sha256 校验，不符判伪源拒收
 /// （native/PROVENANCE.md 同源记录）。
 const String kEmbeddingModelSha256 =

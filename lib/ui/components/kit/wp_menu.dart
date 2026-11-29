@@ -14,8 +14,8 @@ Future<void> showWpMenu(
   final p = Theme.of(context).extension<IaPalette>()!;
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: Colors.black,
-    barrierColor: Colors.black.withValues(alpha: 0.55),
+    backgroundColor: IaColors.panel,
+    barrierColor: IaColors.barrier,
     shape: const RoundedRectangleBorder(),
     builder: (sheetContext) => Container(
       decoration: BoxDecoration(

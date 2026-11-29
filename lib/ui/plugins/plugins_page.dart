@@ -9,9 +9,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/design_tokens.dart';
 import '../../state/plugin_providers.dart';
+import '../../state/tile_config.dart';
+import '../components/kit/live_tile.dart';
 import '../layout/sub_header.dart';
 import '../shared/ui_kit.dart';
 import 'plugin_config_page.dart';
+import 'plugin_covers.dart';
 
 /// 插件子页：磁贴墙（已装插件 + 添加磁贴）+ 市场列表。
 /// 磁贴点击进配置页；添加磁贴收口扫描导入 / URL 安装 / 市场索引。
@@ -34,29 +37,164 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     });
   }
 
-  /// 磁贴墙：两列 1:1 磁贴（已装 + 末位添加磁贴），零圆角零阴影。
+  /// 磁贴墙：全局磁贴框架——首位添加磁贴 + 已装插件；三档尺寸可编辑、
+  /// 双面可定住、底色可自定义（settings KV 持久化）。
   Widget _tileWall(BuildContext context, PluginsState st) {
-    const spacing = 14.0;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final tile = (box.maxWidth - spacing) / 2;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: IaSpacing.l,
-          children: [
-            for (final p in st.installed)
-              _PluginTile(
-                p: p,
-                size: tile,
-                onTap: () => Navigator.of(context).push(zuneRoute<void>(
-                    builder: (_) =>
-                        PluginConfigPage(pluginId: p.manifest.id))),
+    final pageCfg =
+        ref.watch(tileConfigProvider).value?['plugins'] ?? const {};
+    return TileWall(
+      pageId: 'plugins',
+      unitColumns: 2,
+      spacing: 14,
+      specs: [
+        // 添加磁贴（单面，置首）
+        TileSpec(
+          tileId: 'add',
+          defaultSize: TileSize.small,
+          defaultColor: IaColors.canvas,
+          defaultPinned: true,
+          onTap: () => _addActions(st),
+          cover: (ctx, side, onColor) => Stack(
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                    border:
+                        Border.all(color: IaColors.hairlineStrong)),
+                alignment: Alignment.center,
+                child: Icon(Icons.add,
+                    size: side > 120 ? 34 : 26, color: pOf(ctx).accent),
               ),
-            _AddTile(size: tile, onTap: () => _addActions(st)),
-          ],
-        );
-      },
+              Positioned(
+                left: IaSpacing.m,
+                bottom: IaSpacing.m,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('添加插件',
+                        style: TextStyle(
+                            fontSize: side > 120 ? 14 : 12,
+                            color: onColor)),
+                    if (side > 120)
+                      Text('扫描 · URL · 市场',
+                          style: TextStyle(
+                              fontSize: 11, color: IaColors.textLow)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final p in st.installed)
+          TileSpec(
+            tileId: p.manifest.id,
+            defaultSize: TileSize.small,
+            defaultColor: pluginCoverBaseColor(
+                p.manifest.id, _pluginCover(context, p.manifest.id)),
+            onTap: () => Navigator.of(context).push(zuneRoute<void>(
+                builder: (_) => PluginConfigPage(pluginId: p.manifest.id))),
+            cover: (ctx, side, onColor) =>
+                pluginCoverCustomOverride(pageCfg, p.manifest.id)
+                    ? Container(
+                        alignment: Alignment.center,
+                        child: Icon(
+                            _glyph(p.manifest.id,
+                                p.manifest.activeCapabilities),
+                            size: side > 120 ? 44 : 30,
+                            color: onColor),
+                      )
+                    : (pluginCover(ctx, p.manifest.id, side, onColor) ??
+                        Container(
+                          alignment: Alignment.center,
+                          child: Icon(
+                              _glyph(p.manifest.id,
+                                  p.manifest.activeCapabilities),
+                              size: side > 120 ? 44 : 30,
+                              color: onColor),
+                        )),
+            name: (ctx, side, onColor) => Container(
+              padding: const EdgeInsets.all(IaSpacing.l),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p.manifest.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: IaType.semibold,
+                          color: onColor.withValues(alpha: 0.85))),
+                  const SizedBox(height: IaSpacing.xs),
+                  Text('v${p.manifest.version}',
+                      style: TextStyle(
+                          fontSize: side > 260 ? 44 : 30,
+                          height: 1,
+                          fontWeight: IaType.light,
+                          color: p.enabled ? onColor : onColor.withValues(alpha: 0.5),
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                  const SizedBox(height: IaSpacing.xs),
+                  Text(
+                      '${p.manifest.activeCapabilities.contains('source') ? '音频源' : '工具'}'
+                      ' · ${p.enabled ? '已启用' : '已禁用'}',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: p.enabled
+                              ? onColor.withValues(alpha: 0.55)
+                              : IaColors.error.withValues(alpha: 0.8))),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
+  }
+
+  IaPalette pOf(BuildContext ctx) =>
+      Theme.of(ctx).extension<IaPalette>()!;
+
+  /// 程序化封面色：accent 家族内按 id 分档明度（-2..2 档 × 4.5%）。
+  Color _pluginCover(BuildContext context, String id) {
+    final accent = Theme.of(context).extension<IaPalette>()!.accent;
+    final hsl = HSLColor.fromColor(accent);
+    final step = (id.hashCode.abs() % 5) - 2;
+    return hsl
+        .withLightness((hsl.lightness + step * 0.045).clamp(0.0, 1.0))
+        .toColor();
+  }
+
+  /// 插件代号图形：知名源按身份给图形，未知 id 按能力回退。
+  IconData _glyph(String id, List<String> caps) {
+    final g = id.toLowerCase();
+    if (g.contains('bilibili')) {
+      return Icons.live_tv;
+    }
+    if (g.contains('youtube')) {
+      return Icons.ondemand_video;
+    }
+    if (g.contains('jamendo')) {
+      return Icons.music_note;
+    }
+    if (g.contains('audius')) {
+      return Icons.headphones;
+    }
+    if (g.contains('archive')) {
+      return Icons.local_library;
+    }
+    if (g.contains('librivox')) {
+      return Icons.auto_stories;
+    }
+    if (g.contains('podcast')) {
+      return Icons.podcasts;
+    }
+    if (g.contains('subsonic')) {
+      return Icons.library_music;
+    }
+    if (g.contains('demo')) {
+      return Icons.science;
+    }
+    return g.contains('source') || caps.contains('source')
+        ? Icons.music_note
+        : Icons.extension;
   }
 
   /// 添加磁贴菜单：扫描导入 / 从 URL 安装 / 市场索引。
@@ -222,100 +360,6 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                   ),
                 ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 已装插件磁贴：accent 色块 + 能力图标（禁用压暗），名称/版本在磁贴下方分行。
-class _PluginTile extends StatelessWidget {
-  const _PluginTile({required this.p, required this.size, required this.onTap});
-
-  final InstalledPlugin p;
-  final double size;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).extension<IaPalette>()!.accent;
-    final isSource =
-        p.enabled && p.manifest.activeCapabilities.contains('source');
-
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        width: size,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Opacity(
-              // 禁用插件整块压暗——WP 式「关掉的磁贴」
-              opacity: p.enabled ? 1 : 0.35,
-              child: Container(
-                width: size,
-                height: size,
-                color: accent,
-                alignment: Alignment.center,
-                child: Icon(
-                  p.manifest.activeCapabilities.contains('source')
-                      ? Icons.music_note
-                      : Icons.extension,
-                  size: 30,
-                  color: IaColors.onAccent,
-                ),
-              ),
-            ),
-            const SizedBox(height: IaSpacing.s),
-            Text(p.manifest.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: isSource ? IaType.semibold : IaType.regular,
-                    color: IaColors.textHi)),
-            Text('v${p.manifest.version}${p.enabled ? '' : ' · 已禁用'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: IaColors.textLow)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 添加磁贴：细线描边空磁贴 + accent「+」，点开添加菜单。
-class _AddTile extends StatelessWidget {
-  const _AddTile({required this.size, required this.onTap});
-
-  final double size;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).extension<IaPalette>()!.accent;
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        width: size,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                  border: Border.all(color: IaColors.hairlineStrong)),
-              alignment: Alignment.center,
-              child: Icon(Icons.add, size: 30, color: accent),
-            ),
-            const SizedBox(height: IaSpacing.s),
-            Text('添加插件',
-                style: TextStyle(fontSize: 14, color: IaColors.textHi)),
-            Text('扫描 · URL · 市场',
-                style: TextStyle(fontSize: 12.5, color: IaColors.textLow)),
           ],
         ),
       ),

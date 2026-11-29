@@ -61,7 +61,7 @@ class NpQueuePane extends ConsumerWidget {
       onReorderItem: (oldIndex, newIndex) =>
           ref.read(playbackProvider.notifier).reorderQueue(oldIndex, newIndex),
       proxyDecorator: (child, _, anim) => Material(
-        color: Colors.black,
+        color: IaColors.panel,
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(left: BorderSide(color: p.accent, width: 2)),

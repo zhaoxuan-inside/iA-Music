@@ -7,7 +7,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app/config/embedding_config.dart';
 import '../app/providers.dart';
 import '../domain/entities/track.dart';
 import 'diagnostics.dart';
@@ -68,21 +67,30 @@ class EnrichController extends Notifier<EnrichState> {
       await runOnce();
       return;
     }
+    // 元数据清空 ≠ 无事可做——封面/向量是独立任务，各自有池就续跑。
+    final covers = await db.libraryDao.countWithoutCover();
+    if (covers > 0) {
+      await runOnce();
+      return;
+    }
     final svc = await ref.read(enrichmentServiceProvider.future);
     if (svc.embeddingPort == null) {
       return;
     }
-    final vectors =
-        await db.vectorDao.countWithoutVector(model: kEmbeddingModel);
+    final vectors = await db.vectorDao.countWithoutVector(
+        model: await ref.read(activeModelIdProvider.future));
     if (vectors == 0) {
       return;
     }
     await runOnce();
   }
 
-  /// 跑一轮补全：分批（20/批）循环直到待补全清空；重复调用在跑时忽略。
-  ///
-  /// [reset] = 手动「开始补全」：先清零连续失败计数，耗尽行重获重试机会
+  /// 跑一轮补全：**各阶段独立任务，交错推进**——每轮 元数据一批 → 封面
+  /// 一批 → 向量一批；各阶段自有池/进度/收摊记账，互不阻塞（元数据池再
+  /// 大，封面/向量也从第一轮就推进；任一阶段整批零进展只收摊该阶段，不
+  /// 炸整轮）。元数据五阶段（歌名/歌词/歌手/专辑/音轨）按一首歌一条链推
+  /// 进——同一识别产物，拆开调度只会重复网络往返。
+  /// [reset] = 手动「开始补全」：先清零连续失败计数，无产出行重获重试
   /// （扫描驱动的自动轮不重置，避免网络不可用时无限原地打转）。
   Future<void> runOnce({bool reset = false}) async {
     if (state.running) {
@@ -92,69 +100,101 @@ class EnrichController extends Notifier<EnrichState> {
         running: true, done: 0, total: 0, currentTitle: '', lastSummary: '');
     try {
       final svc = await ref.read(enrichmentServiceProvider.future);
-      final library = ref.read(dbProvider).libraryDao;
+      final db = ref.read(dbProvider);
+      final library = db.libraryDao;
       if (reset) {
-        await library.resetEnrichAttempts();
-      }
-      final total = await library.countNeedsEnrichment();
-      state = state.copyWith(total: total);
-      var adopted = 0;
-      // 每首处理完都会标记 enrichedAt → 待补全数单调收敛；上界防意外打转。
-      for (var round = 0; round < 200; round++) {
-        final remainBefore = await library.countNeedsEnrichment();
-        final (ok, processed) = await svc.enrichPending(
-          limit: 20,
-          // 逐曲推进：批前基线（DB 权威）+ 本轮完成数；批后以 remain 校准
-          onProgress: (title, batchDone, _) => state = state.copyWith(
-              currentTitle: title, done: total - remainBefore + batchDone),
-          // 单曲硬失败 → 诊断 + 日志追踪（真实错误原文，不是猜测文案）
-          // + 歌曲处理页失败列表（按仍待结论的阶段标类型，持久化可复制）
-          onError: (title, e, stages) {
-            unawaited(ref
-                .read(diagnosticsProvider.notifier)
-                .record('补全 · $title', e));
-            unawaited(ref
-                .read(enrichFailuresProvider.notifier)
-                .record(stages.join('·'), title, e));
-          },
-          // 指纹链软失败（如 AcoustID 400）→ 只记日志不炸曲，文字链接管
-          onSoftError: (source, e) => unawaited(
-              ref.read(diagnosticsProvider.notifier).record(source, e)),
-        );
-        adopted += ok;
-        final remain = await library.countNeedsEnrichment();
-        state = state.copyWith(done: total - remain);
-        if (processed == 0) {
-          // 整轮零完成：这批全部抛错（网络不可用/文件不可读）——未写回
-          // 的曲目原样留在池里，继续循环只会原地打转，诚实中断。
-          final summary =
-              '补全中断：连续失败（网络不可用或文件不可读？）已推进 ${total - remain}/$total';
-          state = state.copyWith(
-              running: false, currentTitle: '', lastSummary: summary);
-          unawaited(ref
-              .read(diagnosticsProvider.notifier)
-              .record('补全中断', summary));
-          return;
-        }
-        if (remain == 0) {
-          break;
-        }
+        await library.resetForRetry();
       }
 
-      // ── 向量轮：元数据池清完后接音频嵌入（声音相似电台的数据面）──
-      // 端口缺失 → 整段跳过（不空转不出假中断）；端口在位但模型损坏
-      // → embedPending 返回 (0,0)，零完成诚实中断；done/total 保持
-      // 元数据轮口径（进度条行由 enrichStagesProvider 的 DB 直读行
-      // 承担，向量行自有计数）。
-      final db = ref.read(dbProvider);
-      final vTotal = svc.embeddingPort == null
-          ? 0
-          : await db.vectorDao.countWithoutVector(model: kEmbeddingModel);
+      // ── 阶段任务开池（各自独立记账）──
+      final midTotal = await library.countNeedsEnrichment();
+      state = state.copyWith(total: midTotal);
+      final cTotal = await library.countWithoutCover();
+      final hasPort = svc.embeddingPort != null;
+      final mid = await ref.read(activeModelIdProvider.future);
+      final vTotal =
+          hasPort ? await db.vectorDao.countWithoutVector(model: mid) : 0;
+
+      var adopted = 0;
+      var covered = 0;
       var embedded = 0;
-      if (vTotal > 0) {
-        for (var round = 0; round < 200; round++) {
+      var metaActive = midTotal > 0;
+      var coverActive = svc.coverChain != null && cTotal > 0;
+      var vectorActive = hasPort && vTotal > 0;
+      var modelReady = !hasPort; // 无端口即无需前置解析
+      final stalls = <String>[];
+
+      // 每轮：元数据一批 → 封面一批 → 向量一批；全部收摊或 200 轮封顶
+      // （每阶段最多 200 批 × 20 = 4000 首，单轮处理量与旧口径同级）。
+      for (var round = 0;
+          round < 200 && (metaActive || coverActive || vectorActive);
+          round++) {
+        // ── 元数据批：一首歌一条链（指纹 → 文字回退），产物覆盖五阶段
+        if (metaActive) {
+          final remainBefore = await library.countNeedsEnrichment();
+          final (ok, processed) = await svc.enrichPending(
+            limit: 20,
+            // 逐曲推进：批前基线（DB 权威）+ 本轮完成数；批后以 remain 校准
+            onProgress: (title, batchDone, _) => state = state.copyWith(
+                currentTitle: title,
+                done: midTotal - remainBefore + batchDone),
+            onError: (title, e, stages) {
+              unawaited(ref
+                  .read(diagnosticsProvider.notifier)
+                  .record('补全 · $title', e));
+              unawaited(ref
+                  .read(enrichFailuresProvider.notifier)
+                  .record(stages.join('·'), title, e));
+            },
+            onSoftError: (source, e) => unawaited(
+                ref.read(diagnosticsProvider.notifier).record(source, e)),
+          );
+          adopted += ok;
+          final remain = await library.countNeedsEnrichment();
+          state = state.copyWith(done: midTotal - remain);
+          if (processed == 0) {
+            // 整批零完成：全部抛错——该阶段收摊（曲目留池待重试），其余
+            // 阶段照常推进，不再像旧口径那样炸掉整轮。
+            metaActive = false;
+            stalls.add(
+                '元数据中断：连续失败（网络不可用或文件不可读？）已推进 ${midTotal - remain}/$midTotal');
+          } else if (remain == 0) {
+            metaActive = false;
+          }
+        }
+        // ── 封面批：决议链批量化（内嵌/同名图先试，在线段限速兜底）；
+        // 全失败曲目不记账（在线失败只冷却）→ 整批无进展即收摊
+        if (coverActive) {
+          final before = await library.countWithoutCover();
+          final (cOk, cProcessed) = await svc.coverPending(
+            limit: 20,
+            onProgress: (title, _, _) =>
+                state = state.copyWith(currentTitle: title),
+          );
+          covered += cOk;
+          final after = await library.countWithoutCover();
+          if (cProcessed == 0 || after >= before || after == 0) {
+            coverActive = false;
+          }
+        }
+        // ── 向量批：模型就绪前置显式解析（失败该阶段收摊给明原因），
+        // 再逐批嵌入落账
+        if (vectorActive) {
+          if (!modelReady) {
+            final modelPath = await svc.resolveModelOnce();
+            if (modelPath == null) {
+              vectorActive = false;
+              stalls.add('向量中断：嵌入模型不可用（下载失败或源不可达？）');
+              unawaited(ref.read(diagnosticsProvider.notifier).record(
+                  '向量中断', StateError('嵌入模型不可用（下载失败或源不可达）')));
+              continue;
+            }
+            modelReady = true;
+          }
+          final before = await db.vectorDao.countWithoutVector(model: mid);
           final (vOk, vProcessed) = await svc.embedPending(
             limit: 20,
+            modelId: mid,
             onProgress: (title, _, _) =>
                 state = state.copyWith(currentTitle: title),
             onError: (title, e, stages) {
@@ -169,37 +209,29 @@ class EnrichController extends Notifier<EnrichState> {
                 ref.read(diagnosticsProvider.notifier).record(source, e)),
           );
           embedded += vOk;
-          final remain =
-              await db.vectorDao.countWithoutVector(model: kEmbeddingModel);
-          if (vProcessed == 0) {
-            // 端口禁用或整批失败：已算曲目原样留在池里，诚实中断。
-            final summary =
-                '向量中断：嵌入端口不可用或连续失败，已算 ${vTotal - remain}/$vTotal';
-            state = state.copyWith(
-                running: false, currentTitle: '', lastSummary: summary);
-            unawaited(ref
-                .read(diagnosticsProvider.notifier)
-                .record('补全向量中断', summary));
-            return;
-          }
-          if (remain == 0) {
-            break;
+          final after = await db.vectorDao.countWithoutVector(model: mid);
+          if (vProcessed == 0 || after >= before || after == 0) {
+            vectorActive = false;
+            if (vProcessed == 0 && before > 0) {
+              stalls.add(
+                  '向量中断：嵌入端口不可用或连续失败，已算 ${vTotal - after}/$vTotal');
+            }
           }
         }
       }
 
+      // ── 汇总：全部收摊——无中断原因 = 完成；有 = 诚实中断（列明停了哪些阶段）
+      final summary = stalls.isEmpty
+          ? '补全完成 · 采纳 $adopted / $midTotal · 封面 $covered · 向量 $embedded/$vTotal'
+          : '补全中断 · ${stalls.join(' · ')}';
       state = state.copyWith(
-        running: false,
-        currentTitle: '',
-        lastSummary: [
-          adopted > 0 ? '补全完成 · 采纳 $adopted 首' : '补全完成 · 无新匹配',
-          if (vTotal > 0) '向量 $embedded/$vTotal',
-        ].join(' · '),
-      );
+          running: false, currentTitle: '', lastSummary: summary);
       // 轮次汇总进日志（与「补全中断」对称；单曲成败各有独立记录）
-      unawaited(ref
-          .read(diagnosticsProvider.notifier)
-          .record('补全', '完成 · 采纳 $adopted / $total · 向量 $embedded / $vTotal'));
+      unawaited(ref.read(diagnosticsProvider.notifier).record(
+          stalls.isEmpty ? '补全' : '补全中断',
+          stalls.isEmpty
+              ? '完成 · 采纳 $adopted / $midTotal · 封面 $covered · 向量 $embedded / $vTotal'
+              : stalls.join(' · ')));
     } on Object catch (e, st) {
       state = state.copyWith(
           running: false, currentTitle: '', lastSummary: '补全中断：$e');
@@ -213,5 +245,11 @@ final enrichProvider = NotifierProvider<EnrichController, EnrichState>(
     EnrichController.new);
 
 /// 补全阶段进度（歌名/歌词/封面/歌手，持久化于 tracks 行，跨重启不从头）。
-final enrichStagesProvider = StreamProvider<List<EnrichStage>>(
-    (ref) => ref.watch(dbProvider).libraryDao.watchEnrichStages());
+/// 向量行的 model 口径随当前生效模型——手动更换后阶段流自动重建。
+final enrichStagesProvider = StreamProvider<List<EnrichStage>>((ref) async* {
+  final mid = await ref.watch(activeModelIdProvider.future);
+  yield* ref
+      .watch(dbProvider)
+      .libraryDao
+      .watchEnrichStages(embeddingModel: mid);
+});

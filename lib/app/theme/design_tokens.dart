@@ -52,6 +52,11 @@ class _IaPaletteSet {
     required this.error,
     required this.lyricIdle,
     required this.watermark,
+    required this.panel,
+    required this.raise,
+    required this.barrier,
+    required this.onArtwork,
+    required this.onArtworkLow,
   });
 
   final Color canvas;
@@ -64,6 +69,21 @@ class _IaPaletteSet {
   final Color error;
   final Color lyricIdle;
   final Color watermark;
+
+  /// 不透明面板（菜单/吐司/对话框/迷你条/队列面板——亮暗各自成面）。
+  final Color panel;
+
+  /// 画布上的抬升面（磁贴/卡片薄浮层——暗态白浮、亮态黑浮）。
+  final Color raise;
+
+  /// 模态遮罩（弹层背后的世界调暗）。
+  final Color barrier;
+
+  /// 作品图（封面/大磁贴）上的文字恒白——图上色不随态翻转。
+  final Color onArtwork;
+
+  /// 作品图上的次级文字。
+  final Color onArtworkLow;
 }
 
 /// 暗态（黑胶金时代原初形态）：纯黑基板 + 白字阶。
@@ -78,6 +98,11 @@ const _IaPaletteSet _darkSet = _IaPaletteSet(
   error: Color(0xFFE51400),
   lyricIdle: Color(0x66FFFFFF),
   watermark: Color(0x0BFFFFFF),
+  panel: Color(0xF5000000),
+  raise: Color(0x0DFFFFFF),
+  barrier: Color(0x8C000000),
+  onArtwork: Color(0xEBFFFFFF),
+  onArtworkLow: Color(0x8CFFFFFF),
 );
 
 /// 亮态（WP 白）：纯白基板 + 黑字阶（accent 不变）。
@@ -92,6 +117,11 @@ const _IaPaletteSet _lightSet = _IaPaletteSet(
   error: Color(0xFFC80000),
   lyricIdle: Color(0x66000000),
   watermark: Color(0x08000000),
+  panel: Color(0xFAFFFFFF),
+  raise: Color(0x0A000000),
+  barrier: Color(0x73000000),
+  onArtwork: Color(0xEBFFFFFF),
+  onArtworkLow: Color(0x8CFFFFFF),
 );
 
 /// 基板与文字色阶——当前态的取色出口。
@@ -125,6 +155,21 @@ abstract final class IaColors {
 
   static Color get onAccent => _p.onAccent;
   static Color get error => _p.error;
+
+  /// 不透明面板（菜单/吐司/对话框/迷你条/队列面板）。
+  static Color get panel => _p.panel;
+
+  /// 画布上的抬升面（磁贴/卡片薄浮层）。
+  static Color get raise => _p.raise;
+
+  /// 模态遮罩。
+  static Color get barrier => _p.barrier;
+
+  /// 作品图上的文字（恒白，不随态翻转）。
+  static Color get onArtwork => _p.onArtwork;
+
+  /// 作品图上的次级文字。
+  static Color get onArtworkLow => _p.onArtworkLow;
 
   /// 歌词非当前行（40%）。
   static Color get lyricIdle => _p.lyricIdle;
@@ -176,16 +221,17 @@ extension IaPaletteContext on BuildContext {
       IaPalette(accent: Theme.of(this).colorScheme.primary);
 }
 
-/// 字阶（细体大标题是 Metro 的灵魂；尺寸配 IaType.w300/w400/w600 使用）。
+/// 字阶（细体大标题是 Metro/Zune 的灵魂；尺寸配 IaType.w300/w400/w600 使用）。
 ///
 /// 中小字档对位 WP7 Segoe 字阶按占屏宽折算 412dp 的值
-/// （Normal ≈17 / MediumLarge ≈21.7 / Large ≈27.5；大标题档 hub=36 压
-/// ExtraLarge 折算值 36.6，hero/display 保持 Metro 灵魂区不动）。
+/// （Normal ≈17 / MediumLarge ≈21.7 / Large ≈27.5）；大标题档向 Zune
+/// 桌面端大字口径看齐（2026-11：hub 36→46、hero 44→54、字距收紧——
+/// 顶页标题更具 Zune 播放器的巨字排印）。
 abstract final class IaType {
   static const double display = 56; // 水印 / 仪式页
-  static const double hero = 44; // Hub 主标题
-  static const double hub = 36; // Hub 页大标题
-  static const double page = 30; // 页面大标题
+  static const double hero = 54; // Hub 主标题（Zune 大字口径）
+  static const double hub = 46; // Hub 页大标题（听法/音乐/曲库/设置…）
+  static const double page = 30; // 子页面大标题
   static const double pivotCur = 26; // pivot 当前项 / 歌词当前行
   static const double pivotIdle = 18; // pivot 非当前项
   static const double list = 16.5; // 列表主文字 / 歌词其他行
@@ -195,8 +241,8 @@ abstract final class IaType {
   static const FontWeight regular = FontWeight.w400;
   static const FontWeight semibold = FontWeight.w600;
 
-  /// 大标题字距：略微收紧，避免细体大字松散。
-  static const double titleTracking = -0.4;
+  /// 大标题字距：收紧（Zune 桌面端大字口径——细体 + 紧排，避免松散）。
+  static const double titleTracking = -0.6;
 
   /// 小标题字距：全大写拉丁/kicker 的呼吸感。
   static const double kickerTracking = 2.0;

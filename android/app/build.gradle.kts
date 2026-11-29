@@ -18,6 +18,10 @@ android {
         applicationId = "com.hardstone.iamusic"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
+        // versionCode 用插件原生口径：arm64 = abiIndex(2)×1000 + buildNo
+        // （build 32 → 2032）。历史发版线 2027→2031 与此单调一致；
+        // build.ps1 注释里的「buildNo×1000+2」从未对过账（2026-11 实测：
+        // 自算覆写会被插件前置乘数二次叠加出 34002），文档已校正。
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -36,14 +40,16 @@ android {
 }
 
 dependencies {
-    // LiteRT（原 TensorFlow Lite）：音频嵌入向量推理（ia_music/embedding 通道；
-    // 模型工件与哈希见 native/PROVENANCE.md）。
-    implementation("com.google.ai.edge.litert:litert:2.3.0")
-    // Room 2.6.1 强制对齐：传递依赖 room-runtime 2.5.0 的 R8 full-mode 规则
-    // 有缺陷（WorkDatabase _Impl 反射实例化失败）——Android 15 上 release
-    // 包启动即崩（androidx.startup InitializerProvider 阶段）。2.6.0+ 自带
-    // 正确的 keep 规则。模拟器（API 35）实测捕获。
-    implementation("androidx.room:room-runtime:2.6.1")
+    // TensorFlow Lite 经典运行时（LiteRT 的原版坐标）：音频嵌入向量推理
+    // （ia_music/embedding 通道；模型工件与哈希见 native/PROVENANCE.md）。
+    // 不用 com.google.ai.edge.litert:litert 2.x——其 litert-api 传递拖入
+    // play:ai-delivery(alpha) → asset-delivery → work-runtime 2.9.1（连带
+    // room-runtime 与 WorkManagerInitializer 进入 androidx.startup 启动链）
+    // + guava + lifecycle 2.10 强制升级，进程启动面远超 v0.0.17 基线，
+    // 一加 Ace 2 真机点开即闪退；经典构件只含 Interpreter + 本地库，
+    // 零 AndroidX 拖累，EmbeddingEngine 的 org.tensorflow.lite.Interpreter
+    // API（runForMultipleInputsOutputs/getOutputTensor 等）原样兼容。
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 }
 
 kotlin {

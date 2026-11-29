@@ -120,7 +120,7 @@ class DetailAppBar extends StatelessWidget {
     final safe = MediaQuery.of(context).padding.bottom;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.92),
+        color: IaColors.panel,
         border: Border(top: BorderSide(color: IaColors.hairline)),
       ),
       padding: EdgeInsets.only(

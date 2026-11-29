@@ -344,13 +344,14 @@ class _RandomTile extends ConsumerWidget {
                         height: 1,
                         fontWeight: IaType.light,
                         letterSpacing: IaType.titleTracking,
-                        color: IaColors.textHi,
+                        color: IaColors.onArtwork,
                       ),
                     ),
                     const SizedBox(height: IaSpacing.s),
                     Text(
                       '全曲库随机 · 一点就开 ▶',
-                      style: TextStyle(fontSize: 13.5, color: IaColors.textLow),
+                      style: TextStyle(
+                          fontSize: 13.5, color: IaColors.onArtworkLow),
                     ),
                   ],
                 ),

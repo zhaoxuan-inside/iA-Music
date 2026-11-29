@@ -161,7 +161,7 @@ class _NpHeader extends StatelessWidget {
               width: 34,
               height: 3,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.18),
+                color: IaColors.hairlineStrong,
                 borderRadius: BorderRadius.circular(3),
               ),
             ),

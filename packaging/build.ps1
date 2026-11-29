@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
 # 版本号以 pubspec.yaml 的 version: x.y.z+n 为准（n = versionCode 基数；
-# split-per-abi 下 arm64 包的实际 versionCode = n*1000 + 2）。
+# split-per-abi 下 arm64 包的实际 versionCode = abiIndex(2)*1000 + n——
+# build 31 → 2031（2026-11 实测校正，旧注释 n*1000+2 系误记）。
 $pubspec = Get-Content -Path 'pubspec.yaml' -Raw
 $m = [regex]::Match($pubspec, '(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)')
 if (-not $m.Success) { throw 'pubspec.yaml 缺少 version 字段' }

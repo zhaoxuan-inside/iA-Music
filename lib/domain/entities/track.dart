@@ -125,26 +125,23 @@ class TrackPlays {
   final int plays;
 }
 
-/// 补全阶段进度行（三态：成功=结论性已处理；失败=连续硬失败耗尽；其余待处理）。
+/// 补全阶段进度（三态：成功 / 失败 / 等待）。
+/// 失败 = 硬失败（连续异常耗尽暂出池）∪ 已结论无产出——对用户而言
+/// 「搜索不到 = 没拿到 = 失败」，合辑无专辑、单曲无音轨同理；不再设
+/// 灰档（原「无词」档虚悬于三态之外，重试按钮也触达不了）。
 class EnrichStage {
-  const EnrichStage(this.label, this.done, this.failed, this.total,
-      [this.missed = 0]);
+  const EnrichStage(this.label, this.done, this.failed, this.total);
 
   final String label;
 
-  /// 成功条数（进度条从左往右，绿色）。歌词行=真正拿到词的条数。
+  /// 成功条数（圆环绿色弧）。歌词行 = 真正拿到词的条数。
   final int done;
 
-  /// 失败条数（进度条从右往左，红色）。
+  /// 失败条数（圆环红色弧）。
   final int failed;
 
-  /// 总盘 = 成功 + 无词 + 失败 + 待处理。
+  /// 总盘 = 成功 + 失败 + 等待。
   final int total;
-
-  /// 已结论但无产出（确认无匹配）条数——灰档，非失败。歌词行专用：
-  /// lyricsAt 只证「补全已结论」，有词与否以 lyrics_meta 记账为准；
-  /// 其余阶段结论必有产出（歌名至少保留归一化名），恒 0。
-  final int missed;
 
   /// 成功占比 0..1（总盘为空视为已完成——无事可做）。
   double get successFraction =>
@@ -154,6 +151,6 @@ class EnrichStage {
   double get failedFraction =>
       total <= 0 ? 0.0 : (failed / total).clamp(0.0, 1.0);
 
-  /// 待处理条数（中段灰）。
-  int get pending => (total - done - failed - missed).clamp(0, total);
+  /// 等待条数。
+  int get pending => (total - done - failed).clamp(0, total);
 }

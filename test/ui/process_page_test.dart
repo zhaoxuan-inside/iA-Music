@@ -1,4 +1,5 @@
-/// 歌曲处理页冒烟：五行进度（顺序断言）+ 提取行点入详情页 + 失败列表复制日志。
+/// 歌曲处理页冒烟：磁贴网格两行排布 + 三态数字 + 提取磁贴点入详情页 +
+/// 失败列表复制日志。
 ///
 /// 遵守 UI 冒烟纪律（同 layout_smoke_test）：不碰真实数据库——drift 流查询
 /// 在 widget 测试收尾 dispose 时要排定时器（StreamQueryStore.markAllClosed），
@@ -17,6 +18,7 @@ import 'package:ia_music/domain/entities/track.dart';
 import 'package:ia_music/state/collect_providers.dart';
 import 'package:ia_music/state/enrich_controller.dart';
 import 'package:ia_music/state/process_failures.dart';
+import 'package:ia_music/state/tile_config.dart';
 import 'package:ia_music/ui/enrich/process_page.dart';
 
 CollectTaskRow _row(int id, String title, CollectStatusCol status,
@@ -35,10 +37,10 @@ CollectTaskRow _row(int id, String title, CollectStatusCol status,
       createdAt: DateTime(2024, 1, 1),
     );
 
-/// 四阶段顺序与 DAO 口径一致（歌名/歌词/封面/歌手）；歌词行含无词档。
+/// 四阶段口径与 DAO 一致（歌名/歌词/封面/歌手），三态：成功/失败/等待。
 const _stages = [
   EnrichStage('歌名', 2, 1, 10),
-  EnrichStage('歌词', 1, 0, 10, 2),
+  EnrichStage('歌词', 1, 2, 10),
   EnrichStage('封面', 5, 0, 10),
   EnrichStage('歌手', 1, 0, 10),
 ];
@@ -71,43 +73,55 @@ void main() {
         enrichStagesProvider.overrideWith((ref) => Stream.value(_stages)),
         enrichFailuresProvider
             .overrideWith(() => _FakeEnrichFailures(enrichFailures)),
+        tileConfigProvider.overrideWith((ref) async => const {}),
       ],
       child: MaterialApp(
         theme: buildIaTheme(accent: Color(0xFF207227), brightness: IaBrightness.dark),
         home: home,
       ),
     ));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
-  testWidgets('五行处理进度按序渲染（提取 → 歌名 → 歌词 → 封面 → 歌手）',
-      (tester) async {
+  testWidgets('八枚磁贴两行排布，三态数字与灰档取消口径', (tester) async {
     await pumpPage(tester);
 
-    // 顺序断言：五行自上而下（提取行最上，四阶段按 DAO 口径排其后）。
-    // enrich 默认态无当前曲——行文本即标签本身，用精确匹配避开页头副题。
+    // 全部标签在位（八枚磁贴：提取 + 七阶段）
+    for (final label in ['提取', '歌名', '歌词', '封面', '歌手']) {
+      expect(find.text(label), findsOneWidget, reason: '$label 磁贴在位');
+    }
+
+    // 两行排布：第一行（提取/歌名/歌词/封面）同顶，第二行（歌手…）更低
     double topOf(String label) => tester.getTopLeft(find.text(label)).dy;
-    final extractY = topOf('提取');
-    expect(topOf('歌名'), greaterThan(extractY), reason: '歌名在提取之下');
-    expect(topOf('歌词'), greaterThan(topOf('歌名')), reason: '歌词在歌名之下');
-    expect(topOf('封面'), greaterThan(topOf('歌词')), reason: '封面在歌词之下');
-    expect(topOf('歌手'), greaterThan(topOf('封面')), reason: '歌手在封面之下');
+    final row1 = topOf('提取');
+    expect(topOf('歌名'), row1, reason: '提取/歌名同行');
+    expect(topOf('歌词'), row1, reason: '歌词同行');
+    expect(topOf('封面'), row1, reason: '封面同行');
+    expect(topOf('歌手'), greaterThan(row1), reason: '歌手在第二行');
 
-    // 提取行详情入口（3 任务：1 完成 1 失败 1 等待）
-    expect(find.text('详情 ›'), findsOneWidget);
-    expect(find.textContaining('成功 1'), findsWidgets);
+    // 三态数字（文本为「n 状态」）：歌词磁贴 成功1 失败2 等待7——
+    // 搜索不到已并入失败，无灰档
+    final lyricsTile = find.byKey(const ValueKey('process-tile-歌词'));
+    expect(find.descendant(of: lyricsTile, matching: find.textContaining('1 成功')),
+        findsOneWidget);
+    expect(find.descendant(of: lyricsTile, matching: find.textContaining('2 失败')),
+        findsOneWidget);
+    expect(find.descendant(of: lyricsTile, matching: find.textContaining('7 等待')),
+        findsOneWidget);
 
-    // 歌词行拆口径：有词/无词 分档（成功档只算拿到词，「确认无词」单列灰档）
-    expect(find.textContaining('有词 1'), findsOneWidget);
-    expect(find.textContaining('无词 2'), findsOneWidget);
-    expect(find.textContaining('成功 1'), findsWidgets,
-        reason: '其余阶段仍叫「成功」，歌词行独用有词口径');
+    // 提取磁贴（3 任务：1 完成 1 失败 1 等待）+ 详情角标
+    final extractTile = find.byKey(const ValueKey('process-tile-提取'));
+    expect(find.descendant(of: extractTile, matching: find.text('详情›')),
+        findsOneWidget);
+    expect(find.descendant(of: extractTile, matching: find.textContaining('1 失败')),
+        findsOneWidget);
   });
 
-  testWidgets('提取行点入任务详情页', (tester) async {
+  testWidgets('提取磁贴点入任务详情页', (tester) async {
     await pumpPage(tester);
 
-    await tester.tap(find.text('详情 ›'));
+    await tester.tap(find.text('详情›'));
+    // 配置页无磁贴翻转，pumpAndSettle 安全（与列表测试的定时 pump 区分）
     await tester.pumpAndSettle();
 
     expect(find.text('提取详情'), findsOneWidget);
@@ -137,6 +151,11 @@ void main() {
       ),
     ]);
 
+    // 失败列表在磁贴墙下方——懒加载视口外，先滚动到可见
+    await tester.scrollUntilVisible(
+        find.textContaining('提取 · 失败歌'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pump(const Duration(milliseconds: 400));
     final extractFailure = find.textContaining('提取 · 失败歌');
     final enrichFailure = find.textContaining('歌名·歌词 · 抖动歌');
     expect(extractFailure, findsOneWidget);
@@ -148,7 +167,7 @@ void main() {
 
     // 点击提取失败行：剪贴板收到 类型 + 歌名 + 日志原文，toast 反馈
     await tester.tap(extractFailure);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(copied, hasLength(1));
     expect(copied.single, contains('提取 · 失败歌'));
     expect(copied.single, contains('HTTP 404'));
@@ -156,6 +175,6 @@ void main() {
 
     // 排空 toast 2.6s 自动收回的挂起定时器（UI 冒烟纪律）
     await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
   });
 }

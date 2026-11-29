@@ -1,8 +1,10 @@
 /// LyricTextSearchPort 实现——lrclib.net 免 key API。
 ///
 /// 链路（v1 实证）：/api/get（全参数）→ /api/search(artist+track) →
-/// /api/search(q) → /api/search(仅 track_name)。候选接受规则=歌词至少一项
-/// 非空 + 时长锚 ±2s。传输异常重试一次；非 200 是真语义（未命中/拒绝）不吞。
+/// /api/search(q) → /api/search(仅 track_name)。候选接受两级：±2s 严格窗
+/// （版本正确性优先）→ 全超窗时按 归一化 歌名+歌手 精确/互含 匹配兜底，
+/// 取时长差最小者（零额外网络）。传输异常重试一次；非 200 是真语义
+/// （未命中/拒绝）不吞。
 library;
 
 import 'dart:async';
@@ -43,6 +45,8 @@ class LrclibAdapter implements LyricTextSearchPort {
     if (got != null && _accept(got, durationMs)) {
       return _toHit(got);
     }
+    // 二级采纳的候选池：沿途抓到的超窗候选零成本收集（不追加网络）。
+    final relaxed = <Map<String, dynamic>>[];
     for (final items in [
       await _searchList(_get('/api/search', {
         if (artist.isNotEmpty) 'artist_name': artist,
@@ -58,7 +62,27 @@ class LrclibAdapter implements LyricTextSearchPort {
         if (_accept(it, durationMs)) {
           return _toHit(it);
         }
+        if (_looseMatch(it, title, artist)) {
+          relaxed.add(it);
+        }
       }
+    }
+    // 兜底：全部候选超时长窗 → 归一化 歌名+歌手 精确（或互含）匹配里选
+    // 时长差最小者。实测（2026-11，9 首中英热歌 × 偏移矩阵）：±2s 窗口下
+    // 偏 3s 命中率即掉到 56%、+15s 仅 33%，而本地时长偏移（提取裁头尾/
+    // Remaster/专辑版）是常态；歌名+歌手同琴匹配下歌词基本同曲，误配伤
+    // 害远低于拿不到词。
+    if (relaxed.isNotEmpty) {
+      Map<String, dynamic> best = relaxed.first;
+      var bestGap = _durationGap(best, durationMs);
+      for (final c in relaxed.skip(1)) {
+        final gap = _durationGap(c, durationMs);
+        if (gap < bestGap) {
+          best = c;
+          bestGap = gap;
+        }
+      }
+      return _toHit(best);
     }
     return null;
   }
@@ -76,6 +100,38 @@ class LrclibAdapter implements LyricTextSearchPort {
     }
     return true;
   }
+
+  /// 兜底匹配：歌手归一化相等（有歌手查询时）+ 歌名归一化相等或互含。
+  bool _looseMatch(Map<String, dynamic> cand, String title, String artist) {
+    final hasLyric =
+        ((cand['syncedLyrics'] as String?)?.trim().isNotEmpty ?? false) ||
+            ((cand['plainLyrics'] as String?)?.trim().isNotEmpty ?? false);
+    if (!hasLyric) {
+      return false;
+    }
+    final tn = _norm((cand['trackName'] as String?) ?? '');
+    final qT = _norm(title);
+    if (tn.isEmpty || qT.isEmpty) {
+      return false;
+    }
+    if (artist.trim().isNotEmpty &&
+        _norm((cand['artistName'] as String?) ?? '') != _norm(artist)) {
+      return false;
+    }
+    return tn == qT || tn.contains(qT) || qT.contains(tn);
+  }
+
+  int _durationGap(Map<String, dynamic> cand, int? durationMs) {
+    final dur = (cand['duration'] as num?)?.toInt();
+    if (durationMs == null || dur == null) {
+      return 0;
+    }
+    return (dur * 1000 - durationMs).abs();
+  }
+
+  /// 归一化：小写 + 折叠空白（歌名/歌手比对口径）。
+  String _norm(String s) =>
+      s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
 
   @override
   Future<List<LrcMatch>> searchMatches(String query) async {

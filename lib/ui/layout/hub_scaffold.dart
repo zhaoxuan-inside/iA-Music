@@ -66,11 +66,11 @@ class PageHeader extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
 
-  /// true = Hub 主标题（44 Light）；false = 页面标题（36 Light）。
+  /// true = Hub 主标题（54 Light）；false = 页面标题（46 Light）。
   final bool hero;
 
   /// 固定页头总高（所有页一致；hero 与否只改字号不改槽位）。
-  static const double height = 139;
+  static const double height = 150;
 
   @override
   Widget build(BuildContext context) {
@@ -101,9 +101,10 @@ class PageHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        // 标题槽：定高（hero 与普通标题同槽，保证各页头部一样高）
+        // 标题槽：定高（hero 与普通标题同槽，保证各页头部一样高；
+        // Zune 大字口径 54×1.02≈55 → 56）
         SizedBox(
-          height: 45,
+          height: 56,
           child: Align(
             alignment: Alignment.topLeft,
             child: Text(

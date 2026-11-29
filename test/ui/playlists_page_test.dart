@@ -13,6 +13,7 @@ import 'package:ia_music/app/theme/app_theme.dart';
 import 'package:ia_music/app/theme/design_tokens.dart';
 import 'package:ia_music/domain/entities/playlist.dart';
 import 'package:ia_music/state/playlist_providers.dart';
+import 'package:ia_music/state/tile_config.dart';
 import 'package:ia_music/ui/motion/wp_motion.dart';
 import 'package:ia_music/ui/playlists/playlists_page.dart';
 
@@ -46,6 +47,7 @@ void main() {
     await phone(tester);
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        tileConfigProvider.overrideWith((ref) async => const {}),
         playlistListProvider.overrideWith((ref) => Stream.value([_pl()])),
       ],
       child: MaterialApp(
@@ -60,7 +62,7 @@ void main() {
     expect(find.byIcon(Icons.search), findsNothing);
     expect(find.textContaining('个歌单'), findsNothing); // 计数副题移除
     expect(find.text('新建歌单'), findsOneWidget);
-    expect(find.text('夜航'), findsNWidgets(2)); // 字块磁贴内 + 磁贴下歌名
+    expect(find.text('夜航'), findsOneWidget); // 字块磁贴内（磁贴下歌名已入贴）
     // 无封面磁贴本就是详情面，不装轮换
     expect(find.byType(FlipTile), findsNothing);
     expect(tester.takeException(), isNull);
@@ -76,6 +78,7 @@ void main() {
     addTearDown(pls.close);
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        tileConfigProvider.overrideWith((ref) async => const {}),
         dbProvider.overrideWith((ref) => db),
         playlistListProvider.overrideWith((ref) => pls.stream),
       ],

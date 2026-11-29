@@ -134,8 +134,7 @@ class ThemeSubPage extends ConsumerWidget {
                         color: w.value,
                         border: st.accent.toARGB32() == w.value.toARGB32()
                             ? Border.all(color: IaColors.textHi, width: 2)
-                            : Border.all(
-                                color: Colors.white.withValues(alpha: 0.08)),
+                            : Border.all(color: IaColors.hairlineStrong),
                       ),
                       alignment: Alignment.center,
                       child: st.accent.toARGB32() == w.value.toARGB32()
@@ -168,8 +167,7 @@ class ThemeSubPage extends ConsumerWidget {
                       ),
                       border: accentName == null
                           ? Border.all(color: IaColors.textHi, width: 2)
-                          : Border.all(
-                              color: Colors.white.withValues(alpha: 0.08)),
+                          : Border.all(color: IaColors.hairlineStrong),
                     ),
                     alignment: Alignment.center,
                     child: accentName == null

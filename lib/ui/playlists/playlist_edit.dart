@@ -41,7 +41,7 @@ Future<String?> _playlistNameDialog(
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.black,
+      backgroundColor: IaColors.panel,
       shape: const RoundedRectangleBorder(),
       title: Text(
         title,

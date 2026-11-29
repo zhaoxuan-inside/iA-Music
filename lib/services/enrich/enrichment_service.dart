@@ -22,7 +22,9 @@ import '../../domain/ports/embedding_port.dart';
 import '../../domain/ports/fingerprint_port.dart';
 import '../../domain/ports/lyrics_port.dart';
 import '../acoustid/acoustid_client.dart';
+import '../covers/cover_chain.dart';
 import 'query_nlp.dart';
+import 'title_normalizer.dart';
 
 class EnrichmentService {
   EnrichmentService(this._db, this._lyrics,
@@ -30,7 +32,9 @@ class EnrichmentService {
       this.nlp = const QueryNlp(),
       this.fingerprintPort,
       this.embeddingPort,
-      this.acoustid});
+      this.acoustid,
+      this.coverChain,
+      this.resolveModel});
 
   final IaDatabase _db;
   final LyricTextSearchPort _lyrics;
@@ -55,6 +59,13 @@ class EnrichmentService {
 
   /// 音频嵌入链（声音相似电台的数据面；null = 不跑向量轮）。
   final EmbeddingPort? embeddingPort;
+
+  /// 封面决议链（四级按需决议；null = 不跑封面轮）。
+  final CoverChain? coverChain;
+
+  /// 嵌入模型就绪解析（向量轮前置显式解析——下载失败给明确中断原因，
+  /// 而非逐曲 embed 内部静默禁用）。null = 无需前置解析（测试假端口）。
+  final Future<String?> Function()? resolveModel;
 
   LibraryDao get _library => _db.libraryDao;
 
@@ -97,6 +108,10 @@ class EnrichmentService {
 
   Future<bool> _enrichOne(Track t,
       {void Function(String source, Object error)? onSoftError}) async {
+    // 音轨号种子：文件基名前导曲号（AcoustID releases 稀缺——提取件/
+    // 无标签件的音轨号主要来自文件名本身）；已有曲号（tag/既往采纳）
+    // 优先，种子只补空。
+    final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
     // 指纹优先链：真·音频内容识别（不依赖任何文字线索）。
     // 链内任何失败（如 AcoustID 400/key 无效）→ 回退文字链，绝不炸掉整曲
     // ——否则文字链永远没机会跑，所有曲目全部卡死。
@@ -121,7 +136,7 @@ class EnrichmentService {
         nlp.buildQueries(rawTitle: t.title, fileName: _fileBase(t.path));
     if (queries.isEmpty) {
       await _library.applyEnrichment(
-          id: t.id, title: t.title, artist: t.artist);
+          id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
       return false;
     }
 
@@ -149,7 +164,7 @@ class EnrichmentService {
     if (votes.isEmpty) {
       // 无匹配：保留归一化歌名，标记已尝试（enrichedAt），避免无限重试
       await _library.applyEnrichment(
-          id: t.id, title: t.title, artist: t.artist);
+          id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
       return false;
     }
     var bestKey = '';
@@ -165,7 +180,7 @@ class EnrichmentService {
     final newArtist = best.artistName.isNotEmpty ? best.artistName : t.artist;
 
     await _library.applyEnrichment(
-        id: t.id, title: newTitle, artist: newArtist);
+        id: t.id, title: newTitle, artist: newArtist, trackNo: fnNo);
     await _saveLyrics(
         t.id, best.syncedLrc.trim().isNotEmpty ? best.syncedLrc : best.plainLrc);
     return true;
@@ -190,6 +205,8 @@ class EnrichmentService {
     }
     // 歌词先取（用匹配元数据，不依赖库内写回）——网络失败在写回前抛出，
     // 三阶段时刻都不打，曲目留在待补全池等待重试。
+    // 音轨号种子（作用域在本方法）：已有曲号优先，文件名前导曲号补空。
+    final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
     final hit = await _lyrics.getByFields(
         title: match.title,
         artist: match.artist,
@@ -204,7 +221,7 @@ class EnrichmentService {
         title: match.title,
         artist: match.artist,
         album: match.album.isNotEmpty ? match.album : null,
-        trackNo: match.trackNo > 0 ? match.trackNo : null);
+        trackNo: match.trackNo > 0 ? match.trackNo : fnNo);
     if (lrc != null && lrc.trim().isNotEmpty) {
       await _saveLyrics(t.id, lrc);
     }
@@ -217,6 +234,33 @@ class EnrichmentService {
     return dot > 0 ? name.substring(0, dot) : name;
   }
 
+  /// ── 封面轮：决议链批量化（按需链的批处理面） ────────────────────────
+
+  /// 处理一轮待补封面曲目：coverFor 内部即四级决议（缓存位→内嵌→同名图→
+  /// 在线限速），成功写回 coverPath。全失败曲目不记账（在线失败只冷却），
+  /// 池不缩 → 调用方按「整批无进展」收摊，下一轮 runOnce 自然重试。
+  /// 返回 (拿到封面数, 已决议数)。
+  Future<(int, int)> coverPending(
+      {int limit = 20,
+      void Function(String currentTitle, int done, int total)? onProgress}) async {
+    final chain = coverChain;
+    if (chain == null) {
+      return (0, 0);
+    }
+    final pending = await _library.coverPending(limit: limit);
+    var ok = 0;
+    var done = 0;
+    for (final t in pending) {
+      onProgress?.call(t.title, done, pending.length);
+      final f = await chain.coverFor(t);
+      if (f != null) {
+        ok++;
+      }
+      done++;
+    }
+    return (ok, done);
+  }
+
   /// ── 向量轮：音频嵌入（声音相似电台的数据面） ────────────────────────
 
   /// 处理一轮待算向量曲目（顺序；每首独立成败）。
@@ -227,8 +271,19 @@ class EnrichmentService {
   /// [enrichPending] 一致：零完成时调用方诚实中断，不空转。
   /// 端口级不可用（null / MissingPluginException / 原生 model 错误码）→
   /// 会话级禁用 + (0, 0)。
+  /// 嵌入模型就绪解析（向量轮前置；null = 模型不可用——调用方诚实中断）。
+  /// resolveModel 未注入（测试假端口）→ 恒就绪。
+  Future<String?> resolveModelOnce() async {
+    final r = resolveModel;
+    if (r == null) {
+      return 'ready';
+    }
+    return r();
+  }
+
   Future<(int, int)> embedPending(
       {int limit = 20,
+      String? modelId,
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String title, Object error, List<String> stages)? onError,
       void Function(String source, Object error)? onSoftError}) async {
@@ -236,8 +291,9 @@ class EnrichmentService {
     if (port == null || _embeddingDisabled) {
       return (0, 0);
     }
-    final pending = await _db.vectorDao
-        .poolForVector(model: kEmbeddingModel, limit: limit);
+    final mid = modelId ?? kEmbeddingModel;
+    final pending =
+        await _db.vectorDao.poolForVector(model: mid, limit: limit);
     var ok = 0;
     var completed = 0;
     for (final t in pending) {
@@ -259,7 +315,7 @@ class EnrichmentService {
         final f = Float32List.fromList(emb.vector);
         await _db.vectorDao.upsertVector(
           trackId: t.id,
-          model: kEmbeddingModel,
+          model: mid,
           dim: kEmbeddingDim,
           vec: Uint8List.sublistView(f),
         );

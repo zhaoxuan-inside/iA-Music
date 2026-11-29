@@ -133,4 +133,45 @@ void main() {
     expect(results[0], results[1], reason: '单飞共享同一次下载结果');
     expect(slowHits, 1);
   });
+
+  group('内置出位（ensureBundled）', () {
+    test('校验落盘登记 → 幂等复用（零拷贝）', () async {
+      final data = Uint8List.fromList([1, 2, 3, 4]);
+      final sha = sha256.convert(data).toString();
+
+      final p1 = await store.ensureBundled(
+          id: 'm1',
+          loadBytes: () async => data,
+          expectedSha256: sha,
+          sizeBytes: data.length);
+      expect(p1, isNotNull);
+      expect(File(p1!).existsSync(), isTrue);
+
+      final p2 = await store.ensureBundled(
+          id: 'm1',
+          loadBytes: () async => data,
+          expectedSha256: sha,
+          sizeBytes: data.length);
+      expect(p2, p1, reason: '已登记且文件在 → 零拷贝复用');
+    });
+
+    test('长度不符 → 判废 null', () async {
+      final p = await store.ensureBundled(
+          id: 'm2',
+          loadBytes: () async => Uint8List.fromList([1]),
+          expectedSha256: 'whatever',
+          sizeBytes: 4);
+      expect(p, isNull);
+    });
+
+    test('哈希不符 → 判废 null（发行包损坏面）', () async {
+      final data = Uint8List.fromList([9, 9, 9, 9]);
+      final p = await store.ensureBundled(
+          id: 'm3',
+          loadBytes: () async => data,
+          expectedSha256: 'deadbeef',
+          sizeBytes: 4);
+      expect(p, isNull);
+    });
+  });
 }

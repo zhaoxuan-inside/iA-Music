@@ -24,8 +24,8 @@ Future<List<(SourcePreview, Set<int>)>?> showLinkExtractPicker(
     BuildContext context, List<SourcePreview> items) {
   return showModalBottomSheet<List<(SourcePreview, Set<int>)>>(
     context: context,
-    backgroundColor: Colors.black,
-    barrierColor: Colors.black.withValues(alpha: 0.55),
+    backgroundColor: IaColors.panel,
+    barrierColor: IaColors.barrier,
     shape: const RoundedRectangleBorder(),
     isScrollControlled: true,
     builder: (_) => LinkExtractPickerSheet(items: items),

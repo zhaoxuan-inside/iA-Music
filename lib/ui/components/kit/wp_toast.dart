@@ -57,7 +57,7 @@ void showWpToast(
             end: Offset.zero,
           ).animate(anim),
           child: Material(
-            color: Colors.black.withValues(alpha: 0.96),
+            color: IaColors.panel,
             child: InkWell(
               onTap: isError ? close : null, // 错误条点按关闭
               child: Container(

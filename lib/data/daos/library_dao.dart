@@ -297,6 +297,43 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
   // ── 元数据补全面（反向重建：时长锚定 + 在线匹配） ────────────────────
 
   /// 待补全曲目（needsMeta 未处理；连续硬失败 ≥3 次的暂出池），最旧优先。
+  /// 开屏胶片帧来源：有记账封面的存活曲目（新添加优先）。
+  Future<List<Track>> splashCoverTracks({int limit = 12}) {
+    return (select(tracks)
+          ..where((t) =>
+              t.missingAt.isNull() &
+              t.coverPath.isNotNull() &
+              t.coverPath.equals('').not())
+          ..orderBy([(u) => OrderingTerm.desc(u.addedAt)])
+          ..limit(limit))
+        .get()
+        .then((rows) => rows.map(_map).toList());
+  }
+
+  /// 封面轮池：存活 ∩ 无记账封面（coverPath 空）——按添加时间先后。
+  /// 有封面/已决议的行靠 coverPath 记账出池；全失败行留在池里由下轮重试。
+  Future<List<Track>> coverPending({int limit = 25}) =>
+      _coverQuery(limit).get().then((rows) => rows.map(_map).toList());
+
+  /// 无封面存量（封面轮进度盘）。
+  Future<int> countWithoutCover() {
+    final cnt = countAll();
+    final query = selectOnly(tracks)
+      ..addColumns([cnt])
+      ..where(tracks.missingAt.isNull() &
+          (tracks.coverPath.isNull() | tracks.coverPath.equals('')));
+    return query.map((row) => row.read(cnt) ?? 0).getSingle();
+  }
+
+  SimpleSelectStatement<Tracks, TrackRow> _coverQuery(int limit) {
+    return select(tracks)
+      ..where((t) =>
+          t.missingAt.isNull() &
+          (t.coverPath.isNull() | t.coverPath.equals('')))
+      ..orderBy([(u) => OrderingTerm.asc(u.addedAt)])
+      ..limit(limit);
+  }
+
   /// 一次性取用版：补全轮次只读一次，不开常驻 watch 流。
   Future<List<Track>> needsEnrichment({int limit = 25}) =>
       _needsEnrichmentQuery(limit).get().then((rows) => rows.map(_map).toList());
@@ -435,23 +472,47 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
     notifyUpdates({TableUpdate.onTable(tracks)});
   }
 
-  /// 手动「开始补全」清零失败计数（耗尽行重新获得重试机会）。
+  /// 手动「重试全部失败项」复位：清零连续失败计数（耗尽行重获机会）+
+  /// 把「已结论无产出」的行重新开池重跑——搜索不到已归入失败档，重试按钮
+  /// 必须能触达它们（补全管道按整曲原子处理，重跑指纹/文字链；链路确定
+  /// 性高——指纹命中同一 AcoustID 结论，回归风险低）。仅手动触发，
+  /// 扫描驱动的自动轮不重置，避免网络不可用时无限原地打转。
   /// 同 bumpEnrichAttempts——customStatement 后补手动 stream 通知。
-  Future<void> resetEnrichAttempts() async {
-    await customStatement(
-        'UPDATE tracks SET enrich_attempts = 0 WHERE enrich_attempts >= 3');
+  Future<void> resetForRetry() async {
+    await customStatement('''
+      UPDATE tracks SET
+        enrich_attempts = 0,
+        needs_meta = 1,
+        enriched_at = NULL,
+        title_matched_at = NULL,
+        artist_matched_at = NULL,
+        lyrics_at = NULL,
+        album_matched_at = NULL,
+        track_matched_at = NULL
+      WHERE missing_at IS NULL AND (
+        enrich_attempts >= 3
+        OR (needs_meta = 0 AND (
+              (lyrics_at IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM lyrics_meta lm
+                 WHERE lm.track_id = tracks.id
+                   AND lm.kind IN ('sidecar','embedded','online','pasted')))
+           OR (album_matched_at IS NOT NULL AND album = '')
+           OR (track_matched_at IS NOT NULL
+               AND (track_no IS NULL OR track_no <= 0))
+        ))
+      )''');
     notifyUpdates({TableUpdate.onTable(tracks)});
   }
 
-  /// 补全阶段进度（歌曲处理页四行进度条的数据面；全部直读 tracks 表，跨重启不丢）：
+  /// 补全阶段进度（歌曲处理页磁贴的数据面；全部直读 tracks 表，跨重启不丢）：
   /// * 歌名：已结论（titleMatchedAt） vs 总盘（已结论 + 待处理 needsMeta）；
-  /// * 歌词：拿到词（lyrics_meta 有记账） + 确认无词（已结论无产出） vs
-  ///   总盘（已结论 + needsMeta 未处理）；
+  /// * 歌词：拿到词（lyrics_meta 有记账）=成功；失败=硬失败 ∪ 已结论无产出；
   /// * 封面：已有封面（coverPath 非空） vs 全部存活曲目——封面链按需决议
   ///   （内嵌/同名图/在线，看歌时才解析），无批处理管道，失败恒 0；
   /// * 歌手：已结论（artistMatchedAt） vs 总盘（已结论 + needsMeta 且歌手空）。
   /// 耗尽行（连续失败 ≥3）不计入待处理——总盘随之收缩，进度条可走满。
-  Stream<List<EnrichStage>> watchEnrichStages() {
+  Stream<List<EnrichStage>> watchEnrichStages({String? embeddingModel}) {
+    final activeVecModel = embeddingModel ?? kEmbeddingModel;
     final alive = tracks.missingAt.isNull();
     // 失败桶：有过硬失败记录且尚未结论的行——失败即时可见，不等耗尽
     final failedPool = tracks.needsMeta.equals(true) &
@@ -466,18 +527,19 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         filter: alive &
             (tracks.titleMatchedAt.isNotNull() | tracks.needsMeta.equals(true)));
     // 歌词：成功口径=有词（lyrics_meta 记账行；kind='none' 的偏移孤儿行不算），
-    // 无词=补全已结论（lyricsAt）但无记账——lyricsAt 曾全计入「成功」，绿灯虚高。
-    // LEFT JOIN 按 trackId 主键 1:1，不放大其余计数。
+    // 失败=没拿到词——硬失败（耗尽暂出池）∪ 已结论无产出（搜索不到归入
+    // 失败，2026-11 三态收敛：原灰档「无词」取消）。LEFT JOIN 按 trackId
+    // 主键 1:1，不放大其余计数。
     final lyricsHas = lyricsMeta.trackId.count(
         filter: alive &
             lyricsMeta.kind
                 .isIn(const ['sidecar', 'embedded', 'online', 'pasted']));
-    final lyricsMissed = tracks.id.count(
+    final lyricsFailed = tracks.id.count(
         filter: alive &
-            tracks.lyricsAt.isNotNull() &
-            (lyricsMeta.trackId.isNull() | lyricsMeta.kind.equals('none')));
-    final lyricsFailed =
-        tracks.id.count(filter: failedPool & tracks.lyricsAt.isNull());
+            ((failedPool & tracks.lyricsAt.isNull()) |
+                (tracks.lyricsAt.isNotNull() &
+                    (lyricsMeta.trackId.isNull() |
+                        lyricsMeta.kind.equals('none')))));
     final lyricsTotal = tracks.id.count(
         filter: alive &
             (tracks.lyricsAt.isNotNull() | tracks.needsMeta.equals(true)));
@@ -497,18 +559,18 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
             (tracks.artistMatchedAt.isNotNull() |
                 (tracks.needsMeta.equals(true) & tracks.artist.equals(''))));
     // 专辑/音轨：来源只有 AcoustID releases（文字链无源）——done=已结论
-    // 且有值；missed=已结论确认无（合辑/平台源无专辑信息，灰档不算成功，
-    // 与歌词行同口径）；total=已结论 + needsMeta 待处理（needsMeta=false
-    // 的局部标签件不入自动补全盘，缺失走手动编辑）。
+    // 且有值；失败=硬失败 ∪ 已结论确认无（合辑/平台源无专辑信息——搜索
+    // 不到归入失败，与歌词行同口径）；total=已结论 + needsMeta 待处理
+    // （needsMeta=false 的局部标签件不入自动补全盘，缺失走手动编辑）。
     final albumDone = tracks.id.count(
         filter: alive &
             tracks.albumMatchedAt.isNotNull() &
             tracks.album.equals('').not());
-    final albumMissed = tracks.id.count(
-        filter:
-            alive & tracks.albumMatchedAt.isNotNull() & tracks.album.equals(''));
     final albumFailed = tracks.id.count(
-        filter: failedPool & tracks.albumMatchedAt.isNull());
+        filter: alive &
+            ((failedPool & tracks.albumMatchedAt.isNull()) |
+                (tracks.albumMatchedAt.isNotNull() &
+                    tracks.album.equals(''))));
     final albumTotal = tracks.id.count(
         filter: alive &
             (tracks.albumMatchedAt.isNotNull() | tracks.needsMeta.equals(true)));
@@ -516,12 +578,11 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         filter: alive &
             tracks.trackMatchedAt.isNotNull() &
             tracks.trackNo.isBiggerThanValue(0));
-    final trackMissed = tracks.id.count(
-        filter: alive &
-            tracks.trackMatchedAt.isNotNull() &
-            tracks.trackNo.isBiggerThanValue(0).not());
     final trackFailed = tracks.id.count(
-        filter: failedPool & tracks.trackMatchedAt.isNull());
+        filter: alive &
+            ((failedPool & tracks.trackMatchedAt.isNull()) |
+                (tracks.trackMatchedAt.isNotNull() &
+                    tracks.trackNo.isBiggerThanValue(0).not())));
     final trackTotal = tracks.id.count(
         filter: alive &
             (tracks.trackMatchedAt.isNotNull() | tracks.needsMeta.equals(true)));
@@ -542,15 +603,15 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         leftOuterJoin(
             trackVectors,
             trackVectors.trackId.equalsExp(tracks.id) &
-                trackVectors.model.equals(kEmbeddingModel)),
+                trackVectors.model.equals(activeVecModel)),
       ])
       ..addColumns([
         titleDone, titleFailed, titleTotal,
-        lyricsHas, lyricsMissed, lyricsFailed, lyricsTotal,
+        lyricsHas, lyricsFailed, lyricsTotal,
         coverDone, coverTotal,
         artistDone, artistFailed, artistTotal,
-        albumDone, albumMissed, albumFailed, albumTotal,
-        trackDone, trackMissed, trackFailed, trackTotal,
+        albumDone, albumFailed, albumTotal,
+        trackDone, trackFailed, trackTotal,
         vectorDone, vectorFailed, vectorTotal,
       ]);
     return q.watch().map((rows) {
@@ -560,14 +621,14 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         EnrichStage('歌名', read(titleDone), read(titleFailed),
             read(titleTotal)),
         EnrichStage('歌词', read(lyricsHas), read(lyricsFailed),
-            read(lyricsTotal), read(lyricsMissed)),
+            read(lyricsTotal)),
         EnrichStage('封面', read(coverDone), 0, read(coverTotal)),
         EnrichStage('歌手', read(artistDone), read(artistFailed),
             read(artistTotal)),
         EnrichStage('专辑', read(albumDone), read(albumFailed),
-            read(albumTotal), read(albumMissed)),
+            read(albumTotal)),
         EnrichStage('音轨', read(trackDone), read(trackFailed),
-            read(trackTotal), read(trackMissed)),
+            read(trackTotal)),
         EnrichStage('向量', read(vectorDone), read(vectorFailed),
             read(vectorTotal)),
       ];

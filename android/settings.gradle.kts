@@ -25,7 +25,7 @@ plugins {
 
 dependencyResolutionManagement {
     // PREFER_PROJECT：插件工程自声明的仓库优先（file_picker 等），
-    // settings 仓库兜底补 LiteRT（com.google.ai.edge.litert）的坐标解析。
+    // settings 仓库兜底（tensorflow-lite 经典构件走 mavenCentral）。
     repositoriesMode = RepositoriesMode.PREFER_PROJECT
     repositories {
         google()
