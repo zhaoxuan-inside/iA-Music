@@ -8,10 +8,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/providers.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/track.dart';
 import '../../state/collect_providers.dart';
+import '../../state/diagnostics.dart';
 import '../../state/library_providers.dart';
 import '../../state/listen_providers.dart';
 import '../../state/playback_controller.dart';
@@ -61,11 +63,15 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
   int _onlineToken = 0;
   Timer? _debounce;
   Timer? _onlineDebounce;
+  StreamSubscription<Object?>? _onlineSub;
 
   @override
   void dispose() {
     _debounce?.cancel();
     _onlineDebounce?.cancel();
+    // 离开搜索页 → 取消聚合搜索订阅：尚未返回的插件结果直接放弃
+    //（不继续上屏，也不再驱动 UI）。
+    unawaited(_onlineSub?.cancel());
     super.dispose();
   }
 
@@ -333,7 +339,9 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
     return fields.any((f) => f.toLowerCase().contains(q));
   }
 
-  /// 聚合搜索已登录的音频源插件；未登录时给出明确出路。
+  /// 聚合搜索：**所有已启用插件一起工作**——全部并行发出，谁先回复谁
+  /// 先上屏，不等最慢的插件；全部返回（或用户离开页面放弃未返回的）才
+  /// 收 loading。插件报错只进诊断日志，不进 UI。
   Future<void> _searchOnline() async {
     final q = _q.trim();
     if (q.isEmpty) {
@@ -346,64 +354,80 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
       }
       return;
     }
+    final token = ++_onlineToken;
+    await _onlineSub?.cancel();
+    if (!mounted) {
+      return;
+    }
 
+    final sources = await ref.read(sourcePluginsProvider.future);
     final handles = await ref.read(sourceHandlesProvider.future);
-    if (!mounted) {
+    if (!mounted || token != _onlineToken) {
       return;
     }
-    // 只问已登录的插件（登录态在插件沙箱里，宿主只见状态）
-    final logged = <SourcePluginHandle>[];
-    for (final h in handles) {
-      final st = await ref.read(sourceAuthStatusProvider(h.id).future);
-      if (st.loggedIn) {
-        logged.add(h);
-      }
-    }
-    if (!mounted) {
+    // 参与面 = 开启 + 站点健康（插件自检）+（无需登录 ∥ 已登录）——
+    // 就绪面并行预检（健康检查与沙箱服务门共用缓存，不重复探测）。
+    final ready = await Future.wait([
+      for (final h in handles) ref.read(sourceReadinessProvider(h.id).future),
+    ]);
+    if (!mounted || token != _onlineToken) {
       return;
     }
-    if (logged.isEmpty) {
+    final participants = [
+      for (final (i, h) in handles.indexed)
+        if (ready[i].searchable) h,
+    ];
+    if (participants.isEmpty) {
       setState(() {
         _onlineResults = const [];
-        _onlineError = '还没有登录在线来源。可以在「设置 · 收集」登录已安装的音频源插件。';
+        _onlineError = handles.isEmpty
+            ? '还没有登录在线来源。可以在「设置 · 收集」登录已安装的音频源插件。'
+            : '在线来源全部不可用或未登录——到「设置 · 收集」检查站点健康与登录态。';
         _onlineLoading = false;
       });
       return;
     }
 
-    final token = ++_onlineToken;
     setState(() {
       _onlineLoading = true;
       _onlineError = null;
     });
 
-    final results = <SearchHit>[];
-    final errors = <String>[];
-    for (final h in logged) {
-      try {
-        final list = await h.search(q);
-        results.addAll([
-          for (final item in list)
+    _onlineSub = sources.searchAll(q, only: participants).listen((reply) {
+      if (!mounted || token != _onlineToken) {
+        unawaited(_onlineSub?.cancel());
+        return;
+      }
+      if (reply.error != null) {
+        // 插件报错不进 UI——只进诊断日志（诚实可查，不脏屏幕）
+        unawaited(ref
+            .read(diagnosticsProvider.notifier)
+            .record('在线搜索 · ${reply.pluginName}', reply.error!));
+        return;
+      }
+      setState(() {
+        _onlineResults = [
+          ..._onlineResults,
+          for (final item in reply.items)
             SearchHit(
-              pluginId: h.id,
-              pluginName: h.name,
+              pluginId: reply.pluginId,
+              pluginName: reply.pluginName,
               url: '${item['url'] ?? ''}',
               title: '${item['title'] ?? ''}',
               artist: '${item['artist'] ?? ''}',
               durationSec: (item['durationSec'] as num?)?.toInt() ?? 0,
             ),
-        ]);
-      } on Object catch (e) {
-        errors.add('${h.name}：$e');
+        ];
+      });
+    }, onDone: () {
+      if (mounted && token == _onlineToken) {
+        setState(() => _onlineLoading = false);
       }
-    }
-    if (!mounted || token != _onlineToken) {
-      return;
-    }
-    setState(() {
-      _onlineLoading = false;
-      _onlineResults = results;
-      _onlineError = errors.isEmpty ? null : errors.join('\n');
+    }, onError: (Object e) {
+      unawaited(ref.read(diagnosticsProvider.notifier).record('在线搜索', e));
+      if (mounted && token == _onlineToken) {
+        setState(() => _onlineLoading = false);
+      }
     });
   }
 
@@ -475,13 +499,32 @@ class _OnlineRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 来源徽标（聚合搜索多源混排——来源一眼可辨）
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: p.accent.withValues(alpha: 0.14),
+                        border: Border.all(
+                            color: p.accent.withValues(alpha: 0.55)),
+                      ),
+                      child: Text(source,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.1,
+                              letterSpacing: 0.5,
+                              color: p.accent)),
+                    ),
+                    const SizedBox(height: IaSpacing.xs),
                     Text(title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: IaType.list, color: IaColors.textHi)),
                     const SizedBox(height: IaSpacing.xs),
-                    Text('$source · $author · ${formatDuration(dur * 1000)}',
+                    Text('$author · ${formatDuration(dur * 1000)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

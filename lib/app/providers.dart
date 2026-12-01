@@ -33,6 +33,11 @@ import '../plugins/plugin_registry.dart';
 import '../plugins/plugin_runtime.dart';
 import '../plugins/quickjs_plugin_runtime.dart';
 import '../services/acoustid/acoustid_client.dart';
+import '../services/capabilities/cover_plugin.dart';
+import '../services/capabilities/domain_plugins.dart';
+import '../services/capabilities/lrclib_plugin.dart';
+import '../services/capabilities/recognize_plugin.dart';
+import '../services/capabilities/yamnet_plugin.dart';
 import '../services/collect/collect_service.dart';
 import '../services/collect/source_plugins.dart';
 import '../services/covers/cover_chain.dart';
@@ -162,7 +167,8 @@ final pluginRuntimeProvider = FutureProvider<PluginRuntimePort>((ref) async {
 
 // ── 收集域装配（自 state/collect_providers.dart 迁入）──────────────────
 
-/// 音频源插件门面（QuickJS 运行时 + 注册表之上的契约封装）。
+/// 音频源插件门面（QuickJS 运行时 + 注册表之上的契约封装；内置直链源
+/// builtin.direct 同表参与路由——提取 = 插件管线，直链只是其中一个内置源）。
 final sourcePluginsProvider = FutureProvider<SourcePlugins>((ref) async {
   final registry = await ref.watch(pluginRegistryProvider.future);
   final runtime = await ref.watch(pluginRuntimeProvider.future);
@@ -320,8 +326,17 @@ final embeddingModelPathProvider = FutureProvider<String?>((ref) async {
 final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
   return LitertYamnetAdapter(resolveModel: () async {
     try {
-      return await ref.read(embeddingModelPathProvider.future);
+      final path = await ref.read(embeddingModelPathProvider.future);
+      if (path != null) {
+        return path;
+      }
+      // 解析失败**不能留在缓存里**：FutureProvider 会把 null 缓存到会话
+      // 结束——此后每轮向量批都拿到同一个 null，向量永远零进度（下载
+      // 恢复也不自愈）。失败即失效，下一轮 runOnce 重算重试。
+      ref.invalidate(embeddingModelPathProvider);
+      return null;
     } on Object catch (e) {
+      ref.invalidate(embeddingModelPathProvider);
       unawaited(ref.read(diagnosticsProvider.notifier).record('模型下载', e));
       return null;
     }
@@ -332,19 +347,54 @@ final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
 final acoustidClientProvider = Provider<AcoustidClient>(
     (ref) => AcoustidClient(apiKey: kAcoustidClientKey));
 
+// ── 内置域插件（recognize/lrclib/cover/yamnet + direct）────────────────
+// docs/PLUGIN.md §3.1 能力族谱的宿主内实现面：平台知识/端点归插件对象
+//（各自自检目标服务/资源），宿主管调度与纪律（health 门、报错进日志）。
+// 不进插件中心——插件页只列文件式外挂插件。
+
+final recognizePluginProvider = FutureProvider<RecognizePlugin>((ref) async {
+  return RecognizePlugin(
+    fingerprintPort: await ref.watch(fingerprintPortProvider.future),
+    acoustid: ref.watch(acoustidClientProvider),
+  );
+});
+
+final lrclibPluginProvider = Provider<LrclibPlugin>((ref) {
+  return LrclibPlugin(port: ref.watch(lyricSearchProvider));
+});
+
+final coverPluginProvider = FutureProvider<CoverPlugin>((ref) async {
+  return CoverPlugin(chain: await ref.watch(coverChainProvider.future));
+});
+
+final yamnetPluginProvider = FutureProvider<YamnetPlugin>((ref) async {
+  return YamnetPlugin(
+    port: await ref.watch(embeddingPortProvider.future),
+    resolveModel: () => ref.read(embeddingModelPathProvider.future),
+  );
+});
+
+final domainPluginsProvider = FutureProvider<DomainPlugins>((ref) async {
+  return DomainPlugins(
+    recognize: await ref.watch(recognizePluginProvider.future),
+    lrclib: ref.watch(lrclibPluginProvider),
+    cover: await ref.watch(coverPluginProvider.future),
+    yamnet: await ref.watch(yamnetPluginProvider.future),
+  );
+});
+
 /// 元数据反向重建服务：指纹优先链（真·内容识别）→ NLP+网络搜索回退链。
 final enrichmentServiceProvider = FutureProvider<EnrichmentService>((ref) async {
   final dirs = await ref.watch(cacheDirsProvider.future);
-  final fp = await ref.watch(fingerprintPortProvider.future);
-  final emb = await ref.watch(embeddingPortProvider.future);
-  final cover = await ref.watch(coverChainProvider.future);
+  final caps = await ref.watch(domainPluginsProvider.future);
   return EnrichmentService(ref.watch(dbProvider),
       ref.watch(lyricSearchProvider),
       cacheDir: dirs.lyrics,
       nlp: const QueryNlp(),
-      fingerprintPort: fp,
-      embeddingPort: emb,
-      acoustid: ref.watch(acoustidClientProvider),
-      coverChain: cover,
-      resolveModel: () => ref.read(embeddingModelPathProvider.future));
+      fingerprintPort: caps.recognize.fingerprintPort,
+      embeddingPort: caps.yamnet.port,
+      acoustid: caps.recognize.acoustid,
+      coverChain: caps.cover.chain,
+      resolveModel: () => ref.read(embeddingModelPathProvider.future),
+      capabilities: caps);
 });

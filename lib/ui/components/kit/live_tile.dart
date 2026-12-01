@@ -1,6 +1,7 @@
-/// 全局磁贴框架：三档尺寸（小 1×1 / 长 2×1 / 大 2×2 unit）+ 随机双面翻转
-/// （可定住）+ 自定义底色 + **长按 3s 进入全局编辑模式**（定住开关于右上
-/// 角 / 四角拖拽逐级改尺寸 / 点磁贴开色板换底色 / 完成退出）。
+/// 全局磁贴框架：三档尺寸（小 1×1 / 长 2×1 / 大 2×2 unit）+ 双面换面
+/// （小片翻转 / 长大片上下滚动，可定住）+ 自定义底色 + **长按 3s 进入
+/// 全局编辑模式**（定住开关于右上角 / 四角拖拽逐级改尺寸 / 点磁贴开色板
+/// 换底色 / 完成退出）。
 ///
 /// 页面提供 [TileSpec] 列表（双面内容 + 默认形态），[TileWall] 负责贪心
 /// 排布（行优先占格，不跳格）、编辑态编排与配置持久化接线。
@@ -39,11 +40,13 @@ class TileSpec {
   final bool defaultPinned;
 
   /// 封面面（恒显的主识别面）；onColor = 底色上的前景色（自定义底色
-  /// 黑白皆可读）。
-  final Widget? Function(BuildContext, double side, Color onColor) cover;
+  /// 黑白皆可读）；size = 当前档位（小/长/大——内容按档位自适应）。
+  final Widget? Function(
+      BuildContext, double side, Color onColor, TileSize size) cover;
 
   /// 铭牌面（null = 单面磁贴，不参与翻转，编辑态不显定住钮）。
-  final Widget? Function(BuildContext, double side, Color onColor)? name;
+  final Widget? Function(
+      BuildContext, double side, Color onColor, TileSize size)? name;
 
   final VoidCallback? onTap;
 
@@ -323,28 +326,38 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
       final cover = KeyedSubtree(
           key: const ValueKey('face-cover'),
           child: Container(
-              color: _bg, child: spec.cover(context, faceSide, _onBg)));
+              color: _bg,
+              child: spec.cover(context, faceSide, _onBg, widget.size)));
       final nameFace = spec.name == null
           ? null
           : KeyedSubtree(
               key: const ValueKey('face-name'),
               child: Container(
                   color: _bg,
-                  child: spec.name!(context, faceSide, _onBg)));
+                  child: spec.name!(context, faceSide, _onBg, widget.size)));
 
-      // 反转动画统一走 wp_motion.FlipTile（常听与历史同款）：10s 周期，
-      // 进页停 1.2s → 翻出 620ms → 背面停 2.2s → 翻回，槽位错峰 420ms，
-      // 上限 12 片。定住/编辑态/单面磁贴恒显封面面。
-      final canFlip = nameFace != null &&
+      // 换面动效按档位分型：小磁贴绕纵轴翻转（WP8 live tile 招牌）；
+      // 长/大磁贴**不翻转**——大块面翻转透视过烈，改上下滚动换面
+      // （SlideTile，节奏同翻转）。定住/编辑态/单面磁贴恒显封面面。
+      final canSwap = nameFace != null &&
           !(widget.item?.pinned ?? spec.defaultPinned) &&
           !widget.editing;
-      final body = canFlip
-          ? FlipTile(
-              index: widget.index,
-              back: nameFace,
-              child: cover,
-            )
-          : cover;
+      final Widget body;
+      if (!canSwap) {
+        body = cover;
+      } else if (widget.size == TileSize.small) {
+        body = FlipTile(
+          index: widget.index,
+          back: nameFace,
+          child: cover,
+        );
+      } else {
+        body = SlideTile(
+          index: widget.index,
+          back: nameFace,
+          child: cover,
+        );
+      }
 
       // 编辑态：四角柄 + 右上定住钮 + 点按开色板；常态：长按 3s 进编辑 + onTap
       return Stack(

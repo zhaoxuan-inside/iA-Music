@@ -1,4 +1,5 @@
-/// 插件封面设计——每插件一版手作封面（气质底色渐变 + 主图形 + 水印字）。
+/// 插件封面设计——每插件一版手作封面（气质底色渐变 + 主图形 + 水印字），
+/// **按外观模式成对定妆**：暗态深酽（黑底不刺眼）、白天清亮（白底不闷）。
 ///
 /// 插件是外来件，封面按其品牌/内容气质定妆，**独立于主题色**：B 站粉、
 /// YouTube 红、Audius 紫、LibriVox 青绿……一眼认源。未知 id 无设计稿，
@@ -9,72 +10,76 @@ library;
 
 import 'package:flutter/material.dart';
 
-/// 单插件封面设计稿。
+import '../../app/theme/design_tokens.dart';
+
+/// 单插件封面设计稿（暗/白天两态成对）。
 class PluginCoverDesign {
   const PluginCoverDesign({
-    required this.base,
-    required this.deep,
+    required this.dark,
+    required this.light,
     required this.glyph,
     required this.watermark,
   });
 
-  /// 主色（渐变低端 + 磁贴默认底色锚）。
-  final Color base;
+  /// 暗态稿：deep = 渐变顶（更酽），base = 渐变底。
+  final (Color deep, Color base) dark;
 
-  /// 渐变深端（顶暗底亮或顶亮底暗按观感定）。
-  final Color deep;
+  /// 白天稿：整体提亮一档的同族色。
+  final (Color deep, Color base) light;
 
-  /// 主图形。
   final IconData glyph;
 
   /// 水印字母（右下角，低透明度大字）。
   final String watermark;
+
+  (Color deep, Color base) get forMode =>
+      IaColors.mode == IaBrightness.light ? light : dark;
 }
 
 const Map<String, PluginCoverDesign> _designs = {
   'bilibili': PluginCoverDesign(
-      base: Color(0xFFFB7299),
-      deep: Color(0xFFD94E7E),
+      dark: (Color(0xFFD94E7E), Color(0xFFFB7299)),
+      light: (Color(0xFFFB7299), Color(0xFFFFA3C1)),
       glyph: Icons.smart_display,
       watermark: 'b'),
   'youtube': PluginCoverDesign(
-      base: Color(0xFFE62117),
-      deep: Color(0xFFB3140D),
+      dark: (Color(0xFFB3140D), Color(0xFFE62117)),
+      light: (Color(0xFFE62117), Color(0xFFFF665C)),
       glyph: Icons.smart_display,
       watermark: 'y'),
   'jamendo': PluginCoverDesign(
-      base: Color(0xFFFF7043),
-      deep: Color(0xFFE64A19),
+      dark: (Color(0xFFE64A19), Color(0xFFFF7043)),
+      light: (Color(0xFFFF7043), Color(0xFFFF9E7D)),
       glyph: Icons.music_note,
       watermark: 'j'),
   'audius': PluginCoverDesign(
-      base: Color(0xFF9C4DFF),
-      deep: Color(0xFF7C3AED),
+      dark: (Color(0xFF7C3AED), Color(0xFF9C4DFF)),
+      light: (Color(0xFF9C4DFF), Color(0xFFBF8AFF)),
       glyph: Icons.headphones,
       watermark: 'a'),
   'internetarchive': PluginCoverDesign(
-      base: Color(0xFF546E7A),
-      deep: Color(0xFF37474F),
+      dark: (Color(0xFF37474F), Color(0xFF546E7A)),
+      light: (Color(0xFF546E7A), Color(0xFF8FA6B0)),
       glyph: Icons.account_balance,
       watermark: 'i'),
   'librivox': PluginCoverDesign(
-      base: Color(0xFF00897B),
-      deep: Color(0xFF00695C),
+      dark: (Color(0xFF00695C), Color(0xFF00897B)),
+      light: (Color(0xFF00897B), Color(0xFF4DB6AC)),
       glyph: Icons.auto_stories,
       watermark: 'l'),
   'podcast': PluginCoverDesign(
-      base: Color(0xFF7E57C2),
-      deep: Color(0xFF5E35B1),
+      dark: (Color(0xFF5E35B1), Color(0xFF7E57C2)),
+      light: (Color(0xFF7E57C2), Color(0xFFB39DDB)),
       glyph: Icons.podcasts,
       watermark: 'p'),
   'subsonic': PluginCoverDesign(
-      base: Color(0xFF2FA360),
-      deep: Color(0xFF1E7A46),
+      dark: (Color(0xFF1E7A46), Color(0xFF2FA360)),
+      light: (Color(0xFF2FA360), Color(0xFF6FCF9B)),
       glyph: Icons.library_music,
       watermark: 's'),
   'demo': PluginCoverDesign(
-      base: Color(0xFF90A4AE),
-      deep: Color(0xFF607D8B),
+      dark: (Color(0xFF607D8B), Color(0xFF90A4AE)),
+      light: (Color(0xFF90A4AE), Color(0xFFC3D2D9)),
       glyph: Icons.science,
       watermark: 'd'),
 };
@@ -95,16 +100,16 @@ bool pluginCoverCustomOverride(Map<String, dynamic> pageCfg, String tileId) {
   return item != null && item['c'] != null;
 }
 
-/// 手作封面面：气质渐变底 + 右下水印字 + 居中主图形。
+/// 手作封面面：气质渐变底（按外观模式取稿）+ 右下水印字 + 居中主图形。
 Widget pluginCoverFace(
     String id, double side, Color onColor, PluginCoverDesign design) {
   final glyphSize = (side * 0.26).clamp(28.0, 64.0);
-  return Container(
+  final (deep, base) = design.forMode;  return Container(
     decoration: BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [design.deep, design.base],
+        colors: [deep, base],
       ),
     ),
     child: Stack(
@@ -140,6 +145,6 @@ Widget? pluginCover(BuildContext ctx, String id, double side, Color onColor) {
   return pluginCoverFace(id, side, onColor, design);
 }
 
-/// 磁贴默认底色锚（铭牌面 onColor 由框架按此计算）。
+/// 磁贴默认底色锚（按外观模式取当前稿的主色；铭牌面 onColor 由框架计算）。
 Color pluginCoverBaseColor(String id, Color fallback) =>
-    _designOf(id)?.base ?? fallback;
+    _designOf(id)?.forMode.$2 ?? fallback;

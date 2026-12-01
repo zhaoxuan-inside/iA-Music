@@ -46,17 +46,77 @@ class _RecordingRuntime implements PluginRuntimePort {
   Future<PluginSession> open(InstalledPlugin plugin) async => session;
 }
 
-SourcePluginHandle _handle(PluginRuntimePort runtime) {
-  const manifest = PluginManifest(
-      id: 'test.rec', name: '记录源', version: '1.0.0', api: 1,
+SourcePluginHandle _handle(PluginRuntimePort runtime) =>
+    SourcePluginHandle(runtime, _plugin());
+
+InstalledPlugin _plugin({String id = 'test.rec', String name = '记录源'}) {
+  final manifest = PluginManifest(
+      id: id, name: name, version: '1.0.0', api: 1,
       capabilities: ['source']);
-  final plugin = InstalledPlugin(
+  return InstalledPlugin(
       manifest: manifest,
       enabled: true,
       installedAt: DateTime(2026),
-      filePath: '/tmp/test.rec.plugin.js',
+      filePath: '/tmp/$id.plugin.js',
       sha256: 'test');
-  return SourcePluginHandle(runtime, plugin);
+}
+
+/// 可编排的会话替身：按函数名注册处理器，记录全部调用名。
+class _MapSession implements PluginSession {
+  _MapSession();
+
+  final Map<String, Object? Function(List<Object?> args)> handlers = {};
+  final List<String> calls = [];
+  final List<String> _logs = <String>[];
+
+  @override
+  Future<Object?> call(String fn, List<Object?> args,
+      {Duration? timeout}) async {
+    calls.add(fn);
+    final h = handlers[fn];
+    if (h == null) {
+      return null;
+    }
+    return h(args);
+  }
+
+  @override
+  List<String> get logs => _logs;
+
+  @override
+  void dispose() {}
+}
+
+class _MapRuntime implements PluginRuntimePort {
+  _MapRuntime(this.session);
+  final _MapSession session;
+
+  @override
+  Future<PluginSession> open(InstalledPlugin plugin) async => session;
+}
+
+/// 多插件替身：按插件 id 分发不同 runtime（聚合搜索测试用）。
+class _MultiRuntime implements PluginRuntimePort {
+  _MultiRuntime(this.byId);
+  final Map<String, PluginRuntimePort> byId;
+
+  @override
+  Future<PluginSession> open(InstalledPlugin plugin) =>
+      byId[plugin.manifest.id]!.open(plugin);
+}
+
+/// 内存注册表替身（启停对账测试用）。
+class _RegistryPluginRegistry implements PluginRegistry {
+  _RegistryPluginRegistry(this.plugins);
+
+  List<InstalledPlugin> plugins;
+
+  @override
+  Future<List<InstalledPlugin>> list() async => plugins;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 void main() {
@@ -79,5 +139,107 @@ void main() {
     await h.search('夜曲分p');
 
     expect(runtime.session.searchKeywords, ['夜曲 分P', '夜曲分p']);
+  });
+
+  test('插件 health() 报 ok=false → 服务门快速失败（站点不健康不提供服务）', () async {
+    final session = _MapSession();
+    session.handlers['health'] = (_) => {'ok': false};
+    session.handlers['search'] = (_) => fail('不健康时不应触达 search');
+    final h = SourcePluginHandle(_MapRuntime(session), _plugin());
+
+    await expectLater(
+        h.search('夜曲'),
+        throwsA(predicate(
+            (Object e) => '$e'.contains('网络自检未通过'))));
+    expect(session.calls, contains('health'), reason: '先自检后服务');
+    expect(session.calls.where((c) => c == 'search'), isEmpty);
+  });
+
+  test('插件 health() 报 ok=true → 照常服务；未定义 health() → 不设门', () async {
+    final okSession = _MapSession();
+    okSession.handlers['health'] = (_) => {'ok': true};
+    okSession.handlers['search'] = (_) => {'items': const []};
+    await SourcePluginHandle(_MapRuntime(okSession), _plugin()).search('夜曲');
+    expect(okSession.calls, contains('search'));
+
+    final legacySession = _MapSession();
+    legacySession.handlers['search'] = (_) => {'items': const []};
+    await SourcePluginHandle(_MapRuntime(legacySession), _plugin())
+        .search('夜曲');
+    expect(legacySession.calls, contains('search'),
+        reason: '旧版插件无 health() → 不设门（向后兼容）');
+  });
+
+  test('插件 health() 返回 null（旧版替身）→ 不设门，照常服务', () async {
+    final session = _MapSession();
+    session.handlers['search'] = (_) => {'items': const []};
+    final h = SourcePluginHandle(_MapRuntime(session), _plugin());
+
+    await h.search('夜曲');
+    expect(session.calls, contains('search'));
+  });
+
+  test('禁用插件后 enabled() 对账：句柄缓存不再返回禁用源（关闭启用即停用）',
+      () async {
+    final plugins = [
+      _plugin(id: 'test.a', name: 'A 源'),
+      _plugin(id: 'test.b', name: 'B 源'),
+    ];
+    final registry = _RegistryPluginRegistry(plugins);
+    final sources = SourcePlugins(registry, _MultiRuntime({
+      'test.a': _MapRuntime(_MapSession()),
+      'test.b': _MapRuntime(_MapSession()),
+    }));
+
+    expect((await sources.enabled()).map((h) => h.id), ['test.a', 'test.b']);
+
+    // 用户禁用 test.a：不需要任何 reset 调用，下一次枚举即对账生效
+    plugins[0] = InstalledPlugin(
+        manifest: plugins[0].manifest,
+        enabled: false,
+        installedAt: plugins[0].installedAt,
+        filePath: plugins[0].filePath,
+        sha256: plugins[0].sha256);
+    expect((await sources.enabled()).map((h) => h.id), ['test.b'],
+        reason: '禁用的插件不再被使用');
+
+    // 重新启用：回到名单
+    plugins[0] = InstalledPlugin(
+        manifest: plugins[0].manifest,
+        enabled: true,
+        installedAt: plugins[0].installedAt,
+        filePath: plugins[0].filePath,
+        sha256: plugins[0].sha256);
+    expect((await sources.enabled()).map((h) => h.id), ['test.a', 'test.b']);
+  });
+
+  test('searchAll：所有插件并行工作，单插件报错不影响其余，报错随事件带回',
+      () async {
+    final a = _MapSession();
+    a.handlers['search'] = (_) => {
+          'items': [
+            {'url': 'https://a.test/1', 'title': 'A 曲', 'artist': 'A'},
+          ],
+        };
+    final b = _MapSession();
+    b.handlers['search'] = (_) => throw Exception('B 站请求失败');
+    final registry = _RegistryPluginRegistry([
+      _plugin(id: 'test.a', name: 'A 源'),
+      _plugin(id: 'test.b', name: 'B 源'),
+    ]);
+    final sources = SourcePlugins(registry, _MultiRuntime({
+      'test.a': _MapRuntime(a),
+      'test.b': _MapRuntime(b),
+    }));
+
+    final replies = await sources.searchAll('夜曲').toList();
+
+    expect(replies, hasLength(2), reason: '两个插件各自一个回复事件');
+    final okReply = replies.singleWhere((r) => r.error == null);
+    expect(okReply.pluginId, 'test.a');
+    expect(okReply.items.single['title'], 'A 曲');
+    final errReply = replies.singleWhere((r) => r.error != null);
+    expect(errReply.pluginId, 'test.b');
+    expect('${errReply.error}', contains('B 站请求失败'));
   });
 }

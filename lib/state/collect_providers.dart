@@ -34,6 +34,54 @@ class SourceEpoch extends Notifier<int> {
 
 final sourceEpochProvider = NotifierProvider<SourceEpoch, int>(SourceEpoch.new);
 
+/// 单个音频源的就绪面：站点健康（插件自检）+ 登录态 + 是否需要登录。
+/// 搜索页按 开启+健康+（无需登录 ∥ 已登录）筛参与源；插件页信息面显示
+/// 可用状态。健康检查与插件沙箱内的服务门共用缓存（通过 90s/未通过 30s）。
+class SourceReadiness {
+  const SourceReadiness({
+    required this.healthy,
+    required this.loggedIn,
+    required this.needsAuth,
+    this.error,
+  });
+
+  final bool healthy;
+  final bool loggedIn;
+  final bool needsAuth;
+  final Object? error;
+
+  /// 能否参与聚合搜索：站点健康且（无需登录 ∥ 已登录）。
+  bool get searchable => healthy && (!needsAuth || loggedIn);
+
+  /// 可用状态文案（信息面展示）。
+  String get statusLabel =>
+      !healthy ? '不可用' : (needsAuth && !loggedIn ? '待登录' : '可用');
+}
+
+final sourceReadinessProvider =
+    FutureProvider.family<SourceReadiness, String>((ref, pluginId) async {
+  ref.watch(sourceEpochProvider);
+  ref.watch(pluginsProvider);
+  final handles = await ref.watch(sourceHandlesProvider.future);
+  final h = handles.where((x) => x.id == pluginId).firstOrNull;
+  if (h == null) {
+    return const SourceReadiness(
+        healthy: false, loggedIn: false, needsAuth: false);
+  }
+  final results = await Future.wait([
+    h.checkHealth(),
+    h.authKind(),
+    h.authStatus(),
+  ]);
+  final kind = results[1] as String? ?? 'none';
+  final auth = results[2] as ({bool loggedIn, String account});
+  return SourceReadiness(
+    healthy: results[0] as bool,
+    loggedIn: auth.loggedIn,
+    needsAuth: kind != 'none',
+  );
+});
+
 /// 已启用的音频源插件（插件页增删/启停后由 pluginsProvider 变更触发重扫）。
 final sourceHandlesProvider = FutureProvider<List<SourcePluginHandle>>((ref) async {
   ref.watch(sourceEpochProvider);

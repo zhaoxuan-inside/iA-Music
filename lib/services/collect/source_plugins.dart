@@ -11,7 +11,24 @@ import 'dart:async';
 import 'package:ia_music/plugins/plugin_registry.dart';
 import 'package:ia_music/plugins/plugin_runtime.dart';
 
-class SourcePluginHandle {
+import '../capabilities/direct_source.dart';
+import 'source_contract.dart';
+
+export 'source_contract.dart' show SourceContract;
+
+/// 单个插件的搜索回复：成功带 items；失败带 error（报错只进日志，
+/// 不进 UI——UI 收到带 error 的回复按静默处理）。
+class SourceSearchReply {
+  const SourceSearchReply(
+      this.pluginId, this.pluginName, this.items, this.error);
+
+  final String pluginId;
+  final String pluginName;
+  final List<Map<String, Object?>> items;
+  final Object? error;
+}
+
+class SourcePluginHandle implements SourceContract {
   SourcePluginHandle(this._runtime, this.plugin);
 
   final PluginRuntimePort _runtime;
@@ -19,7 +36,14 @@ class SourcePluginHandle {
 
   Future<PluginSession>? _sessionFuture;
 
+  /// 网络自检缓存（ok=站点可达，false=不健康不提供服务）：
+  /// 通过 → 90s 内不再重测；未通过 → 30s 后重测（快速失败 ≠ 永久拉黑）。
+  DateTime? _healthAt;
+  bool _healthOk = true;
+
+  @override
   String get id => plugin.manifest.id;
+  @override
   String get name => plugin.manifest.name;
 
   /// 会话懒开（失败清空可重试；插件文件被删/引擎缺失 → 调用报错）。
@@ -44,24 +68,80 @@ class SourcePluginHandle {
     return r is Map<String, Object?> ? r : (r as Map<Object?, Object?>?)?.cast<String, Object?>();
   }
 
+  // ── 网络自检门（插件自己检查到目标站点的连通性）──────────────────
+
+  /// 调用插件的 `health()` 全局函数（插件契约可选面，docs/PLUGIN.md §3.2）
+  /// ——插件探测自己目标站点的网络状态。旧版插件未定义 health() → 视为
+  /// 健康（向后兼容，不设门）；探测本身失败 → 不健康。
+  Future<bool> _isHealthy() async {
+    final now = DateTime.now();
+    final last = _healthAt;
+    if (last != null &&
+        now.difference(last) <
+            (_healthOk ? const Duration(seconds: 90) : const Duration(seconds: 30))) {
+      return _healthOk;
+    }
+    try {
+      final r = await _callMap('health', const [],
+          timeout: const Duration(seconds: 6));
+      // null / 无 ok 键 = 旧版插件（未实现自检）→ 不设门（向后兼容）；
+      // 显式 ok=false = 插件自检到站点不可达 → 不健康。
+      _healthOk = r == null || r['ok'] != false;
+    } on PluginInvokeException catch (e) {
+      if (e.message.contains('未定义全局函数')) {
+        _healthOk = true; // 旧版插件无自检函数：不设门
+      } else {
+        _healthOk = false;
+      }
+    } on Object {
+      _healthOk = false;
+    }
+    _healthAt = DateTime.now();
+    return _healthOk;
+  }
+
+  /// 服务门：站点网络不健康（插件自检未通过）→ 快速失败不提供服务。
+  /// 报错上抛由调用方收口（聚合搜索只进日志，不进 UI）。
+  Future<void> _gate() async {
+    if (await _isHealthy()) {
+      return;
+    }
+    throw PluginInvokeException('「$name」站点网络自检未通过：本源暂停服务');
+  }
+
+  /// 公开健康检查口（UI 可用状态显示/搜索就绪预检共用同一缓存：
+  /// 通过 90s / 未通过 30s）。
+  Future<bool> checkHealth() => _isHealthy();
+
   /// URL 归属判定：插件认领 → 返回其 id；不认领/失败 → null。
+  @override
   Future<String?> match(String url) async {
+    await _gate();
     final r = await _callMap('match', [url], timeout: const Duration(seconds: 12));
     final id = r?['id'];
     return id is String && id.isNotEmpty ? id : null;
   }
 
   /// 元数据 + 全部子曲目（docs/PLUGIN.md §3.2）。
-  Future<Map<String, Object?>?> resolve(String url) =>
-      _callMap('resolve', [url], timeout: const Duration(seconds: 25));
+  @override
+  Future<Map<String, Object?>?> resolve(String url) async {
+    await _gate();
+    return _callMap('resolve', [url], timeout: const Duration(seconds: 25));
+  }
 
   /// 音频直链 + 下载所需请求头。
-  Future<Map<String, Object?>?> stream(String trackId) =>
-      _callMap('stream', [trackId], timeout: const Duration(seconds: 25));
+  @override
+  Future<Map<String, Object?>?> stream(String trackId) async {
+    await _gate();
+    return _callMap('stream', [trackId], timeout: const Duration(seconds: 25));
+  }
 
   /// 歌词（{ synced?, plain? }）或 null。
-  Future<Map<String, Object?>?> lyrics(String trackId) =>
-      _callMap('lyrics', [trackId], timeout: const Duration(seconds: 20));
+  @override
+  Future<Map<String, Object?>?> lyrics(String trackId) async {
+    await _gate();
+    return _callMap('lyrics', [trackId], timeout: const Duration(seconds: 20));
+  }
 
   /// 发往插件的搜索关键词默认后缀（站内搜索策略；不回显给用户——
   /// 输入框与结果列表仍显示用户原词）。
@@ -77,7 +157,9 @@ class SourcePluginHandle {
   }
 
   /// 站内搜索（docs/PLUGIN.md §3.2）。插件收到的关键词默认带「分p」后缀。
+  @override
   Future<List<Map<String, Object?>>> search(String q) async {
+    await _gate();
     final r = await _callMap('search', [_withSearchSuffix(q)],
         timeout: const Duration(seconds: 20));
     final items = r?['items'];
@@ -90,20 +172,25 @@ class SourcePluginHandle {
         .toList(growable: false);
   }
 
+  @override
   Future<String?> authKind() async {
     final r = await _callMap('authKind', const [], timeout: const Duration(seconds: 8));
     return r?['kind'] as String?;
   }
 
+  @override
   Future<Map<String, Object?>?> authStart() =>
       _callMap('authStart', const [], timeout: const Duration(seconds: 15));
 
+  @override
   Future<Map<String, Object?>?> authPoll() =>
       _callMap('authPoll', const [], timeout: const Duration(seconds: 15));
 
+  @override
   Future<Map<String, Object?>?> authImport(String header) =>
       _callMap('authImport', [header], timeout: const Duration(seconds: 8));
 
+  @override
   Future<({bool loggedIn, String account})> authStatus() async {
     final r = await _callMap('authStatus', const [], timeout: const Duration(seconds: 8));
     return (
@@ -112,6 +199,7 @@ class SourcePluginHandle {
     );
   }
 
+  @override
   Future<void> authLogout() async {
     await _call('authLogout', const [], timeout: const Duration(seconds: 8));
   }
@@ -125,12 +213,16 @@ class SourcePluginHandle {
   }
 }
 
-/// 已启用音频源插件的枚举与路由。
+/// 已启用音频源插件的枚举与路由（含内置直链源 [direct]）。
 class SourcePlugins {
-  SourcePlugins(this._registry, this._runtime, {this.onMatchError});
+  SourcePlugins(this._registry, this._runtime, {this.onMatchError, DirectSourcePlugin? direct})
+      : direct = direct ?? DirectSourcePlugin();
 
   final PluginRegistry _registry;
   final PluginRuntimePort _runtime;
+
+  /// 内置直链源：裸音频直链的认领/解析/透传（不进插件中心、不参聚合搜索）。
+  final DirectSourcePlugin direct;
 
   /// 插件 match() 抛错回调（插件崩/会话打不开/超时）——路由失败不再伪装成
   /// 「无人认领」：state 层接诊断/日志追踪。
@@ -139,16 +231,42 @@ class SourcePlugins {
 
   final List<SourcePluginHandle> _handles = [];
 
-  /// 枚举已启用且带 source 能力的插件（结果缓存；宿主变更插件后调 [reset]）。
+  /// 枚举已启用且带 source 能力的插件。**每次调用都与注册表对账**——
+  /// 旧实现把句柄缓存到实例上，插件禁用/卸载后仍留在缓存里继续被使用
+  /// （关闭启用仍会被使用的根因）。对账规则：仍在启用名单且版本未变的
+  /// 复用既有句柄（保住沙箱会话），禁用/卸载的收掉会话，新装/更新的
+  /// 开新句柄。
   Future<List<SourcePluginHandle>> enabled() async {
-    if (_handles.isEmpty) {
-      final all = await _registry.list();
-      for (final p in all) {
-        if (p.enabled && p.manifest.activeCapabilities.contains('source')) {
-          _handles.add(SourcePluginHandle(_runtime, p));
+    final all = await _registry.list();
+    final wanted = [
+      for (final p in all)
+        if (p.enabled && p.manifest.activeCapabilities.contains('source')) p,
+    ];
+    final old = List.of(_handles);
+    final kept = <SourcePluginHandle>[];
+    for (final p in wanted) {
+      // 仍在启用名单且版本未变 → 复用既有句柄（保住沙箱会话）；更新
+      // 安装（version/sha 变化）或新装 → 开新句柄。顺序跟随注册表。
+      SourcePluginHandle? reuse;
+      for (final h in old) {
+        if (h.id == p.manifest.id &&
+            h.plugin.sha256 == p.sha256 &&
+            !kept.contains(h)) {
+          reuse = h;
+          break;
         }
       }
+      kept.add(reuse ?? SourcePluginHandle(_runtime, p));
     }
+    // 不在名单的旧句柄收掉会话（禁用/卸载/换版）
+    for (final h in old) {
+      if (!kept.contains(h)) {
+        h.dispose();
+      }
+    }
+    _handles
+      ..clear()
+      ..addAll(kept);
     return List.unmodifiable(_handles);
   }
 
@@ -160,16 +278,17 @@ class SourcePlugins {
     _handles.clear();
   }
 
-  Future<SourcePluginHandle?> byId(String id) async {
+  Future<SourceContract?> byId(String id) async {
     for (final h in await enabled()) {
       if (h.id == id) {
         return h;
       }
     }
-    return null;
+    return id == direct.id ? direct : null;
   }
 
-  /// URL → 插件 id 路由：按启用顺序问 match()，第一个认领的胜出。
+  /// URL → 插件 id 路由：先问已启用外挂插件，再问内置直链源；
+  /// 都不认领 → null（调用方提示无法识别）。
   Future<String?> routeUrl(String url) async {
     for (final h in await enabled()) {
       try {
@@ -181,6 +300,64 @@ class SourcePlugins {
         onMatchError?.call(h.id, e, st);
       }
     }
+    try {
+      if (await direct.match(url) != null) {
+        return direct.id;
+      }
+    } on Object catch (e, st) {
+      onMatchError?.call(direct.id, e, st);
+    }
     return null;
+  }
+
+  // ── 聚合搜索：所有插件并行工作，谁先回复谁先上屏 ───────────────────
+
+  /// 聚合站内搜索：**所有已启用插件一起工作**，全部并行发出，谁先回复
+  /// 谁的事件先到——UI 收到即上屏，不等最慢的插件。全部插件返回后流
+  /// 关闭；订阅取消（用户离开搜索页）即放弃尚未返回的部分。单插件报错
+  /// 不打断其余插件，也不上抛——错误随该插件的事件带回，由调用方记日志。
+  /// [only] = 显式参与者名单（页面按 开启+健康+登录态 预筛后传入）；
+  /// 缺省 = 全部已启用外挂插件。
+  Stream<SourceSearchReply> searchAll(String q, {List<SourceContract>? only}) {
+    late final StreamController<SourceSearchReply> ctrl;
+    ctrl = StreamController<SourceSearchReply>(
+      onListen: () => unawaited(_fanoutSearch(ctrl, q, only)),
+    );
+    return ctrl.stream;
+  }
+
+  /// 扇出：逐插件并行发起搜索，回复即推入 [ctrl]；全部返回后关流。
+  Future<void> _fanoutSearch(
+      StreamController<SourceSearchReply> ctrl, String q,
+      List<SourceContract>? only) async {
+    final handles = only ?? await enabled();
+    if (ctrl.isClosed) {
+      return;
+    }
+    if (handles.isEmpty) {
+      await ctrl.close();
+      return;
+    }
+    var pending = handles.length;
+    Future<void> one(SourceContract h) async {
+      Object? error;
+      var items = const <Map<String, Object?>>[];
+      try {
+        items = await h.search(q);
+      } on Object catch (e) {
+        error = e; // 报错随事件带回（调用方记日志），不打断其余插件
+      }
+      if (!ctrl.isClosed) {
+        ctrl.add(SourceSearchReply(h.id, h.name, items, error));
+      }
+      pending--;
+      if (pending == 0 && !ctrl.isClosed) {
+        await ctrl.close();
+      }
+    }
+
+    for (final h in handles) {
+      unawaited(one(h));
+    }
   }
 }

@@ -262,6 +262,25 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
                     fontSize: 14,
                     color: loggedIn ? palette.accent : IaColors.textLow),
               ),
+              const SizedBox(height: IaSpacing.xs),
+              // 可用状态：站点健康（插件自检门同一缓存，不重复探测）
+              Consumer(builder: (ctx, r, _) {
+                final ready =
+                    r.watch(sourceReadinessProvider(p.manifest.id)).value;
+                if (ready == null) {
+                  return Text('站点可用性：检查中…',
+                      style: TextStyle(
+                          fontSize: 13, color: IaColors.textLow));
+                }
+                return Text(
+                    '站点可用性：${ready.statusLabel}'
+                    '${ready.error == null ? '' : '（${ready.error}）'}',
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: ready.healthy
+                            ? const Color(0xFF7CCB4E)
+                            : IaColors.error));
+              }),
               const SizedBox(height: IaSpacing.s),
               _actionRow(
                 loggedIn ? '管理' : (kind == 'none' ? '站内搜索' : '登录'),

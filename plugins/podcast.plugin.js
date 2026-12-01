@@ -161,6 +161,19 @@ async function loadFeed(feedUrl) {
 
 // ── source 契约实现（docs/PLUGIN.md §3.2） ───────────────────────────
 
+// ── 自检：目标站点网络状态（宿主服务前询问；不健康则暂停本源服务） ──
+// 播客源没有固定站点——探测第一条订阅 feed；尚无订阅则无事可探，视为健康。
+async function health() {
+  var feeds = feedList();
+  if (!feeds.length) { return { ok: true }; }
+  try {
+    var r = await IA.fetch({ url: feeds[0].url, headers: { 'User-Agent': CFG.ua } });
+    return { ok: r.status < 500 };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 async function match(url) {
   var s = String(url || '');
   if (/^podcast:\/\//i.test(s)) {

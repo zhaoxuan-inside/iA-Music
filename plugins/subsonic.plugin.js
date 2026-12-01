@@ -133,6 +133,20 @@ function songMeta(song) {
 
 // ── source 契约实现（docs/PLUGIN.md §3.2） ───────────────────────────
 
+// ── 自检：目标站点网络状态（宿主服务前询问；不健康则暂停本源服务） ──
+// 未登录时无处可探（authStatus 会如实报未登录），视为健康不设门。
+async function health() {
+  var c = creds();
+  if (!c) { return { ok: true }; }
+  try {
+    var url = serverRoot(c) + '/rest/ping.view?' + authParams(c);
+    var r = await IA.fetch({ url: url, headers: { 'User-Agent': CFG.ua, 'Accept': 'application/json' } });
+    return { ok: r.status < 500 };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 async function match(url) {
   var m = /^subsonic:\/\/(song|album)\/([^\?#]+)/i.exec(String(url || ''));
   if (m) {

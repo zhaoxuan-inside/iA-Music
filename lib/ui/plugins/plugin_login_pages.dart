@@ -39,11 +39,91 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
   Timer? _timer;
   Timer? _pollTimer;
   bool _leaving = false;
+  bool _alreadyIn = false;
+  String _account = '';
+  bool _checkingIn = true;
 
   @override
   void initState() {
     super.initState();
-    _newQr();
+    _checkExisting();
+  }
+
+  /// 先看登录态：已登录 → 展示账号与退出入口（扫码页可退出是明确诉求
+  /// ——换账号/退干净都不用绕道配置页）；未登录 → 直接起扫码流程。
+  Future<void> _checkExisting() async {
+    final h = await _handle;
+    if (!mounted) {
+      return;
+    }
+    if (h == null) {
+      setState(() {
+        _checkingIn = false;
+        _error = '插件未安装或未启用';
+      });
+      return;
+    }
+    final st = await h.authStatus();
+    if (!mounted) {
+      return;
+    }
+    if (st.loggedIn) {
+      setState(() {
+        _alreadyIn = true;
+        _account = st.account;
+        _checkingIn = false;
+      });
+      return;
+    }
+    setState(() {
+      _alreadyIn = false;
+      _checkingIn = false;
+    });
+    unawaited(_newQr());
+  }
+
+  /// 退出登录（确认对话框）：清插件沙箱凭据 → bump 刷新登录态 → 回扫码流。
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: IaColors.canvas,
+        title: Text('退出登录',
+            style: TextStyle(
+                fontSize: 22, fontWeight: IaType.light, color: IaColors.textHi)),
+        content: Text('退出后本机保存的登录凭据会被清除，需要重新登录。',
+            style: TextStyle(fontSize: 14.5, color: IaColors.textMid)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('取消',
+                style: TextStyle(fontSize: 14.5, color: IaColors.textMid)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child:
+                Text('退出登录', style: TextStyle(fontSize: 14.5, color: IaColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      return;
+    }
+    final h = await _handle;
+    if (h != null) {
+      await h.authLogout();
+      ref.read(sourceEpochProvider.notifier).bump();
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _alreadyIn = false;
+      _account = '';
+    });
+    unawaited(_newQr());
+    showWpToast(context, title: widget.pluginId, message: '已退出登录');
   }
 
   @override
@@ -186,13 +266,67 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
                       fontWeight: IaType.light,
                       color: IaColors.textHi)),
               const SizedBox(height: IaSpacing.xl),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(IaSpacing.l),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: IaColors.hairlineStrong)),
-                  child: _state == 'expired'
+              if (_checkingIn)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(48),
+                    child: SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
+                  ),
+                )
+              else if (_alreadyIn) ...[
+                // 已登录面板：账号 + 退出入口（登录页直接可退，不用绕配置页）
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(IaSpacing.l),
+                    decoration: BoxDecoration(
+                        border: Border.all(color: IaColors.hairlineStrong)),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.verified_user_outlined,
+                            size: 40, color: p.accent),
+                        const SizedBox(height: IaSpacing.s),
+                        Text('已登录 · ${_account.isEmpty ? '本机凭据' : _account}',
+                            style: TextStyle(
+                                fontSize: 15, color: IaColors.textHi)),
+                        const SizedBox(height: IaSpacing.l),
+                        FilledButton(
+                          onPressed: _leaving ? null : () => unawaited(_logout()),
+                          style: FilledButton.styleFrom(
+                              backgroundColor: IaColors.error),
+                          child: const Text('退出登录',
+                              style: TextStyle(fontSize: 15)),
+                        ),
+                        const SizedBox(height: IaSpacing.s),
+                        TextButton(
+                          onPressed: _leaving
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _alreadyIn = false;
+                                    _account = '';
+                                  });
+                                  unawaited(_newQr());
+                                },
+                          child: Text('换账号重新扫码',
+                              style:
+                                  TextStyle(fontSize: 14, color: p.accent)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else ...[
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(IaSpacing.l),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: IaColors.hairlineStrong)),
+                    child: _state == 'expired'
                       ? SizedBox(
                           width: 220,
                           height: 220,
@@ -232,6 +366,7 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
                                   backgroundColor: Colors.white)),
                 ),
               ),
+              ],
               const SizedBox(height: IaSpacing.l),
               Center(
                 child: Text(
@@ -284,6 +419,29 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
   bool _saving = false;
   String? _error;
 
+  /// 插件带回的登录说明（authStart.hint；Jamendo 这类「导入 client_id」
+  /// 的插件用它替换默认的 Cookie 操作指引）。
+  String? _hint;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      final h = await _handle;
+      if (h == null || !mounted) {
+        return;
+      }
+      try {
+        final st = await h.authStart();
+        if (mounted) {
+          setState(() => _hint = st?['hint'] as String?);
+        }
+      } on Object {
+        // 无 hint → 用默认 Cookie 指引
+      }
+    }();
+  }
+
   Future<SourcePluginHandle?> get _handle async =>
       await _handleOf(ref, widget.pluginId);
 
@@ -311,7 +469,8 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
                       color: IaColors.textHi)),
               const SizedBox(height: IaSpacing.m),
               Text(
-                  '在电脑浏览器登录 → F12 网络 → 任意请求复制 Cookie 请求头 → 粘贴到下方',
+                  _hint ??
+                      '在电脑浏览器登录 → F12 网络 → 任意请求复制 Cookie 请求头 → 粘贴到下方',
                   style: TextStyle(fontSize: 14, color: IaColors.textLow)),
               const SizedBox(height: IaSpacing.xl),
               Container(

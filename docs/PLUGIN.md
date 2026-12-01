@@ -98,6 +98,22 @@ capability := {
 新增能力 = 在宿主注册新契约 + 对应域的接线（如 `metadata` 接补全管线），
 **不改动**包格式、桥、注册表、市场——这是规范稳定性的边界。
 
+**内置域插件（2026-11-30 起）**：处理管道的可扩展能力按同一纪律插件化，
+但作为**编译期内置插件**存在——有 id/版本/契约/自检门（health 缓存
+90s/30s），不进插件中心（插件页只列文件式外挂插件），用户无启停/卸载面：
+
+| 插件 | 能力 | 覆盖的处理磁贴 | 自检对象 |
+|---|---|---|---|
+| `builtin.direct`（直链音频） | `source`（宿主内实现） | 提取 | 目标主机 HEAD 探活（按 host:port 分桶） |
+| `builtin.recognize`（指纹识别） | `metadata` | 歌名/歌手/专辑/音轨 | AcoustID 服务可达；key 无效会话级禁用 |
+| `builtin.lrclib`（歌词库） | `lyrics`+`metadata` | 歌词（+文字链识别底座） | lrclib.net 可达 |
+| `builtin.cover`（封面库） | `cover` | 封面 | MusicBrainz 可达 |
+| `builtin.yamnet`（向量计算） | `embedding` | 向量 | 模型文件就绪位（模型即资源，就绪即健康） |
+
+歌名/歌手/专辑/音轨是**同一条识别链的四个产物**（拆开调度只会重复网络
+往返），由 `builtin.recognize` 一个插件产出；8 个磁贴 ← 5 个内置插件。
+外挂插件未来可替换内置实现（同契约面）。
+
 ### 3.2 `source` 契约（v1，全文）
 
 ```js
@@ -114,8 +130,14 @@ async function resolve(url)      // → { title, artist, durationSec, tracks: [{
                                  //      tracks=该链接可提取的全部子曲目（单曲目视频 → 一个条目；分P/合集 → 多条）
 async function stream(id)        // → { url, ext, headers? }      音频直链 + 下载所需请求头
 async function lyrics(id)        // → { synced?, plain? } | null
+async function health()          // → { ok: bool }（可选）插件自检到目标站点的网络状态
 ```
 
+- **网络自检（可选）**：`health()` 由插件自己探测目标站点的连通性
+  （轻量 GET，status < 500 即视为可达）。宿主在 `match` / `search` /
+  `resolve` / `stream` / `lyrics` 服务前询问，结果缓存（通过 90s /
+  未通过 30s 后重测）；**不健康 → 宿主快速失败不提供服务**（报错进
+  日志，不进 UI）。未定义 `health()` 的旧版插件不设门（向后兼容）。
 - `id` 对宿主不透明：插件自定义（如 `BVxx|aid|cid|页码`），`resolve` 产出的 `tracks[].id`
   原样传回 `stream`/`lyrics`。
 - **下载归宿主**：插件只给直链与请求头；二进制流不进沙箱。凭据归插件 KV。

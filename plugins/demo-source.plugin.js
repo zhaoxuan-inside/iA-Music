@@ -12,6 +12,11 @@
 */
 // ── source 契约实现（docs/PLUGIN.md §3.2） ─────────────────────────────
 
+// ── 自检：示例源无外网依赖，恒健康（自检契约参考实现） ──
+async function health() {
+  return { ok: true };
+}
+
 async function match(url) {
   if (/demo\.example\//.test(url)) {
     return { id: 'demo-1' };

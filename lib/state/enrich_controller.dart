@@ -18,6 +18,7 @@ class EnrichState {
     this.done = 0,
     this.total = 0,
     this.currentTitle = '',
+    this.stageCurrent = const {},
     this.lastSummary = '',
   });
 
@@ -25,6 +26,12 @@ class EnrichState {
   final int done;
   final int total;
   final String currentTitle;
+
+  /// 各阶段独立「当前处理歌名」（键 = 阶段标签）——元数据五阶段共用
+  /// 一条识别链（同一首歌），封面/向量各有独立任务。歌曲处理页磁贴
+  /// 按阶段取自己的歌名，向量批推进时不再被元数据歌名遮蔽。
+  final Map<String, String> stageCurrent;
+
   final String lastSummary;
 
   EnrichState copyWith({
@@ -32,6 +39,7 @@ class EnrichState {
     int? done,
     int? total,
     String? currentTitle,
+    Map<String, String>? stageCurrent,
     String? lastSummary,
   }) =>
       EnrichState(
@@ -39,6 +47,7 @@ class EnrichState {
         done: done ?? this.done,
         total: total ?? this.total,
         currentTitle: currentTitle ?? this.currentTitle,
+        stageCurrent: stageCurrent ?? this.stageCurrent,
         lastSummary: lastSummary ?? this.lastSummary,
       );
 }
@@ -97,7 +106,12 @@ class EnrichController extends Notifier<EnrichState> {
       return;
     }
     state = state.copyWith(
-        running: true, done: 0, total: 0, currentTitle: '', lastSummary: '');
+        running: true,
+        done: 0,
+        total: 0,
+        currentTitle: '',
+        stageCurrent: const {},
+        lastSummary: '');
     try {
       final svc = await ref.read(enrichmentServiceProvider.future);
       final db = ref.read(dbProvider);
@@ -134,9 +148,18 @@ class EnrichController extends Notifier<EnrichState> {
           final remainBefore = await library.countNeedsEnrichment();
           final (ok, processed) = await svc.enrichPending(
             limit: 20,
-            // 逐曲推进：批前基线（DB 权威）+ 本轮完成数；批后以 remain 校准
+            // 逐曲推进：批前基线（DB 权威）+ 本轮完成数；批后以 remain 校准。
+            // 元数据五阶段共用一条识别链——同一首歌喂给全部五个阶段。
             onProgress: (title, batchDone, _) => state = state.copyWith(
                 currentTitle: title,
+                stageCurrent: {
+                  ...state.stageCurrent,
+                  '歌名': title,
+                  '歌词': title,
+                  '歌手': title,
+                  '专辑': title,
+                  '音轨': title,
+                },
                 done: midTotal - remainBefore + batchDone),
             onError: (title, e, stages) {
               unawaited(ref
@@ -151,11 +174,16 @@ class EnrichController extends Notifier<EnrichState> {
           );
           adopted += ok;
           final remain = await library.countNeedsEnrichment();
-          state = state.copyWith(done: midTotal - remain);
+          state = state.copyWith(
+              done: midTotal - remain,
+              stageCurrent: _without(state.stageCurrent,
+                  remain == 0 ? _metaStages : const <String>[]));
           if (processed == 0) {
             // 整批零完成：全部抛错——该阶段收摊（曲目留池待重试），其余
             // 阶段照常推进，不再像旧口径那样炸掉整轮。
             metaActive = false;
+            state = state.copyWith(
+                stageCurrent: _without(state.stageCurrent, _metaStages));
             stalls.add(
                 '元数据中断：连续失败（网络不可用或文件不可读？）已推进 ${midTotal - remain}/$midTotal');
           } else if (remain == 0) {
@@ -168,13 +196,16 @@ class EnrichController extends Notifier<EnrichState> {
           final before = await library.countWithoutCover();
           final (cOk, cProcessed) = await svc.coverPending(
             limit: 20,
-            onProgress: (title, _, _) =>
-                state = state.copyWith(currentTitle: title),
+            onProgress: (title, _, _) => state = state.copyWith(
+                currentTitle: title,
+                stageCurrent: {...state.stageCurrent, '封面': title}),
           );
           covered += cOk;
           final after = await library.countWithoutCover();
           if (cProcessed == 0 || after >= before || after == 0) {
             coverActive = false;
+            state = state.copyWith(
+                stageCurrent: _without(state.stageCurrent, const ['封面']));
           }
         }
         // ── 向量批：模型就绪前置显式解析（失败该阶段收摊给明原因），
@@ -195,8 +226,9 @@ class EnrichController extends Notifier<EnrichState> {
           final (vOk, vProcessed) = await svc.embedPending(
             limit: 20,
             modelId: mid,
-            onProgress: (title, _, _) =>
-                state = state.copyWith(currentTitle: title),
+            onProgress: (title, _, _) => state = state.copyWith(
+                currentTitle: title,
+                stageCurrent: {...state.stageCurrent, '向量': title}),
             onError: (title, e, stages) {
               unawaited(ref
                   .read(diagnosticsProvider.notifier)
@@ -212,6 +244,8 @@ class EnrichController extends Notifier<EnrichState> {
           final after = await db.vectorDao.countWithoutVector(model: mid);
           if (vProcessed == 0 || after >= before || after == 0) {
             vectorActive = false;
+            state = state.copyWith(
+                stageCurrent: _without(state.stageCurrent, const ['向量']));
             if (vProcessed == 0 && before > 0) {
               stalls.add(
                   '向量中断：嵌入端口不可用或连续失败，已算 ${vTotal - after}/$vTotal');
@@ -225,7 +259,10 @@ class EnrichController extends Notifier<EnrichState> {
           ? '补全完成 · 采纳 $adopted / $midTotal · 封面 $covered · 向量 $embedded/$vTotal'
           : '补全中断 · ${stalls.join(' · ')}';
       state = state.copyWith(
-          running: false, currentTitle: '', lastSummary: summary);
+          running: false,
+          currentTitle: '',
+          stageCurrent: const {},
+          lastSummary: summary);
       // 轮次汇总进日志（与「补全中断」对称；单曲成败各有独立记录）
       unawaited(ref.read(diagnosticsProvider.notifier).record(
           stalls.isEmpty ? '补全' : '补全中断',
@@ -234,12 +271,24 @@ class EnrichController extends Notifier<EnrichState> {
               : stalls.join(' · ')));
     } on Object catch (e, st) {
       state = state.copyWith(
-          running: false, currentTitle: '', lastSummary: '补全中断：$e');
+          running: false,
+          currentTitle: '',
+          stageCurrent: const {},
+          lastSummary: '补全中断：$e');
       unawaited(
           ref.read(diagnosticsProvider.notifier).record('补全', e, st));
     }
   }
 }
+
+/// 元数据五阶段标签（同一识别链的产物覆盖面；与 DAO 阶段口径一致）。
+const List<String> _metaStages = ['歌名', '歌词', '歌手', '专辑', '音轨'];
+
+/// 从映射里摘除一组键（收摊时清掉对应阶段的「当前歌名」）。
+Map<String, String> _without(Map<String, String> src, List<String> keys) => {
+      for (final e in src.entries)
+        if (!keys.contains(e.key)) e.key: e.value,
+    };
 
 final enrichProvider = NotifierProvider<EnrichController, EnrichState>(
     EnrichController.new);

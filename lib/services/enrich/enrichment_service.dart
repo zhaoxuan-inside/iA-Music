@@ -17,11 +17,11 @@ import 'package:drift/drift.dart';
 import '../../app/config/embedding_config.dart';
 import '../../data/database.dart';
 import '../../domain/entities/track.dart';
-import '../../domain/errors.dart';
 import '../../domain/ports/embedding_port.dart';
 import '../../domain/ports/fingerprint_port.dart';
 import '../../domain/ports/lyrics_port.dart';
 import '../acoustid/acoustid_client.dart';
+import '../capabilities/domain_plugins.dart';
 import '../covers/cover_chain.dart';
 import 'query_nlp.dart';
 import 'title_normalizer.dart';
@@ -34,24 +34,32 @@ class EnrichmentService {
       this.embeddingPort,
       this.acoustid,
       this.coverChain,
-      this.resolveModel});
+      this.resolveModel,
+      DomainPlugins? capabilities})
+      : capabilities = capabilities ??
+            DomainPlugins.defaults(
+              fingerprintPort: fingerprintPort,
+              acoustid: acoustid,
+              lyrics: _lyrics,
+              coverChain: coverChain,
+              embeddingPort: embeddingPort,
+              resolveModel: resolveModel,
+            );
 
   final IaDatabase _db;
   final LyricTextSearchPort _lyrics;
   final String cacheDir;
 
+  /// 歌词端口透传（内置 lrclib 插件的底层端口面；测试/诊断用）。
+  LyricTextSearchPort get lyricsPort => _lyrics;
+
   /// 本地 NLP：分词/去噪/构造候选搜索词。
   final QueryNlp nlp;
 
-  /// 指纹链本实例禁用（AcoustID key 无效等配置级致命错误后置位）：
-  /// 后续曲目直走文字链，不再逐曲浪费指纹计算 + HTTP 往返（全库千首级
-  /// 时是小时级的纯浪费）。key 是编译期常量，修正必经重启——实例级
-  /// 标志与之一致，重启自愈。
-  bool _fingerprintDisabled = false;
-
-  /// 向量轮本实例禁用（嵌入端口级不可用后置位：原生侧未注册/模型加载
-  /// 失败——单曲解码失败不置位，只按曲目记账重试）。重启自愈。
-  bool _embeddingDisabled = false;
+  /// 内置域插件（recognize/lrclib/cover/yamnet）——补全各阶段的能力面
+  /// 与自检纪律（direct 走提取管道，不经本服务）。未显式注入时按原始
+  /// 端口兜底装配（探针恒健康，测试/旧装配确定性不碰网络）。
+  final DomainPlugins capabilities;
 
   /// 真·内容识别链：音频指纹 → AcoustID（不依赖文字线索）。
   final FingerprintPort? fingerprintPort;
@@ -82,6 +90,13 @@ class EnrichmentService {
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String title, Object error, List<String> stages)? onError,
       void Function(String source, Object error)? onSoftError}) async {
+    // builtin.lrclib 批次级自检门：歌词库是识别链（指纹产物 + 文字链）的
+    // 共同底座——不健康 → 元数据批快速短路不硬试，调用方按 (0,0) 诚实中断。
+    if (!await capabilities.lrclib.health()) {
+      onSoftError?.call('补全元数据批',
+          StateError('「${capabilities.lrclib.name}」自检未通过：元数据批暂停服务'));
+      return (0, 0);
+    }
     final pending = await _library.needsEnrichment(limit: limit);
     var ok = 0;
     var completed = 0;
@@ -112,23 +127,32 @@ class EnrichmentService {
     // 无标签件的音轨号主要来自文件名本身）；已有曲号（tag/既往采纳）
     // 优先，种子只补空。
     final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
-    // 指纹优先链：真·音频内容识别（不依赖任何文字线索）。
-    // 链内任何失败（如 AcoustID 400/key 无效）→ 回退文字链，绝不炸掉整曲
-    // ——否则文字链永远没机会跑，所有曲目全部卡死。
-    bool fpAdopted = false;
-    if (!_fingerprintDisabled) {
-      try {
-        fpAdopted = await _fingerprintChain(t);
-      } on AuthError catch (e) {
-        // key 无效（配置级）：本实例禁用指纹链，后续曲目直走文字链；
-        // 只记一次软失败，不逐曲刷屏。
-        _fingerprintDisabled = true;
-        onSoftError?.call('补全指纹链禁用（key 无效） · ${t.title}', e);
-      } on Object catch (e) {
-        onSoftError?.call('补全指纹链 · ${t.title}', e);
+    // 指纹优先链（builtin.recognize 插件）：真·音频内容识别——链内任何
+    // 失败（key 无效/网络/无匹配）都在插件内收口为 null → 回退文字链，
+    // 绝不炸掉整曲（否则文字链永远没机会跑，所有曲目全部卡死）。
+    final match = await capabilities.recognize.identify(t,
+        onSoftError: onSoftError);
+    if (match != null) {
+      // 歌词先取（用匹配元数据，不依赖库内写回；builtin.lrclib 插件）——
+      // 网络失败在写回前抛出，曲目留池待重试。
+      final hit = await capabilities.lrclib.getByFields(
+          title: match.title,
+          artist: match.artist,
+          durationMs: t.durationMs);
+      final lrc = hit == null
+          ? null
+          : (hit.syncedLrc.trim().isNotEmpty ? hit.syncedLrc : hit.plainLrc);
+      // 专辑/音轨来自 AcoustID releases——有值采纳，无值传 null（保持
+      // 原值，时刻照打：确认无也结案，与歌名行同语义）。
+      await _library.applyEnrichment(
+          id: t.id,
+          title: match.title,
+          artist: match.artist,
+          album: match.album.isNotEmpty ? match.album : null,
+          trackNo: match.trackNo > 0 ? match.trackNo : fnNo);
+      if (lrc != null && lrc.trim().isNotEmpty) {
+        await _saveLyrics(t.id, lrc);
       }
-    }
-    if (fpAdopted) {
       return true;
     }
     // 回退链：本地 NLP 构造候选搜索词（文字线索）
@@ -144,7 +168,7 @@ class EnrichmentService {
     final votes = <String, int>{};
     final meta = <String, LrcMatch>{};
     for (final q in queries) {
-      final ms = await _lyrics.searchMatches(q);
+      final ms = await capabilities.lrclib.searchMatches(q);
       for (final m in ms) {
         if (t.durationMs > 0 &&
             (m.durationMs - t.durationMs).abs() > 3000) {
@@ -186,48 +210,6 @@ class EnrichmentService {
     return true;
   }
 
-  /// 指纹优先链：chromaprint 指纹 → AcoustID 最佳录音 → 采纳 歌名/歌手
-  /// → 按新元数据从 LRCLIB 拉歌词。失败/无匹配 → false（回退文字链）。
-  Future<bool> _fingerprintChain(Track t) async {
-    final fpPort = fingerprintPort;
-    final acoustid = this.acoustid;
-    if (fpPort == null || acoustid == null || t.durationMs <= 0) {
-      return false;
-    }
-    final fp = await fpPort.fingerprint(t.path, durationMs: t.durationMs);
-    if (fp == null) {
-      return false;
-    }
-    final match = await acoustid.lookup(
-        fingerprint: fp.fingerprint, durationMs: fp.durationMs);
-    if (match == null || match.title.isEmpty) {
-      return false;
-    }
-    // 歌词先取（用匹配元数据，不依赖库内写回）——网络失败在写回前抛出，
-    // 三阶段时刻都不打，曲目留在待补全池等待重试。
-    // 音轨号种子（作用域在本方法）：已有曲号优先，文件名前导曲号补空。
-    final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
-    final hit = await _lyrics.getByFields(
-        title: match.title,
-        artist: match.artist,
-        durationMs: t.durationMs);
-    final lrc = hit == null
-        ? null
-        : (hit.syncedLrc.trim().isNotEmpty ? hit.syncedLrc : hit.plainLrc);
-    // 专辑/音轨来自 AcoustID releases——有值采纳，无值传 null（保持原值，
-    // 时刻照打：确认无也结案，与歌名行同语义）。
-    await _library.applyEnrichment(
-        id: t.id,
-        title: match.title,
-        artist: match.artist,
-        album: match.album.isNotEmpty ? match.album : null,
-        trackNo: match.trackNo > 0 ? match.trackNo : fnNo);
-    if (lrc != null && lrc.trim().isNotEmpty) {
-      await _saveLyrics(t.id, lrc);
-    }
-    return true;
-  }
-
   String _fileBase(String path) {
     final name = path.substring(path.lastIndexOf('/') + 1);
     final dot = name.lastIndexOf('.');
@@ -242,9 +224,16 @@ class EnrichmentService {
   /// 返回 (拿到封面数, 已决议数)。
   Future<(int, int)> coverPending(
       {int limit = 20,
-      void Function(String currentTitle, int done, int total)? onProgress}) async {
-    final chain = coverChain;
-    if (chain == null) {
+      void Function(String currentTitle, int done, int total)? onProgress,
+      void Function(String source, Object error)? onSoftError}) async {
+    // builtin.cover 批次级自检门（缓存位/内嵌/同名图不依赖网络，但在线
+    // 段是主来源——不健康 → 封面批快速短路，下一轮 runOnce 自然重试）。
+    if (!await capabilities.cover.health()) {
+      onSoftError?.call('补全封面批',
+          StateError('「${capabilities.cover.name}」自检未通过：封面批暂停服务'));
+      return (0, 0);
+    }
+    if (capabilities.cover.chain == null) {
       return (0, 0);
     }
     final pending = await _library.coverPending(limit: limit);
@@ -252,7 +241,7 @@ class EnrichmentService {
     var done = 0;
     for (final t in pending) {
       onProgress?.call(t.title, done, pending.length);
-      final f = await chain.coverFor(t);
+      final f = await capabilities.cover.coverFor(t);
       if (f != null) {
         ok++;
       }
@@ -272,14 +261,9 @@ class EnrichmentService {
   /// 端口级不可用（null / MissingPluginException / 原生 model 错误码）→
   /// 会话级禁用 + (0, 0)。
   /// 嵌入模型就绪解析（向量轮前置；null = 模型不可用——调用方诚实中断）。
-  /// resolveModel 未注入（测试假端口）→ 恒就绪。
-  Future<String?> resolveModelOnce() async {
-    final r = resolveModel;
-    if (r == null) {
-      return 'ready';
-    }
-    return r();
-  }
+  /// 委托 builtin.yamnet 插件（模型文件就是该插件的目标资源，就绪位即
+  /// 健康位）。未注入 resolveModel（测试假端口）→ 恒就绪。
+  Future<String?> resolveModelOnce() => capabilities.yamnet.resolveModelPath();
 
   Future<(int, int)> embedPending(
       {int limit = 20,
@@ -287,8 +271,12 @@ class EnrichmentService {
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String title, Object error, List<String> stages)? onError,
       void Function(String source, Object error)? onSoftError}) async {
-    final port = embeddingPort;
-    if (port == null || _embeddingDisabled) {
+    final yamnet = capabilities.yamnet;
+    if (!await yamnet.health()) {
+      // builtin.yamnet 自检未通过（端口缺失/模型未就绪/会话级禁用）：
+      // 向量批快速短路不空转——调用方按 (0,0) 诚实中断并给出中断原因。
+      onSoftError?.call('补全向量轮',
+          StateError('「${yamnet.name}」自检未通过：向量轮暂停服务'));
       return (0, 0);
     }
     final mid = modelId ?? kEmbeddingModel;
@@ -299,11 +287,10 @@ class EnrichmentService {
     for (final t in pending) {
       onProgress?.call(t.title, completed, pending.length);
       try {
-        final emb = await port.embed(t.path, durationMs: t.durationMs);
+        final emb = await yamnet.embed(t.path, durationMs: t.durationMs);
         if (emb == null) {
-          // 端口级不可用：配置级致命——本实例禁用向量轮，只记一次软失败，
-          // 不逐曲刷屏、不消耗重试计数（与指纹链 AuthError 禁用同款）。
-          _embeddingDisabled = true;
+          // 端口级不可用：插件已置位会话级禁用（原生侧缺失/模型装载失败）
+          // ——只记一次软失败，不逐曲刷屏、不消耗重试计数。
           onSoftError?.call(
               '补全向量轮禁用（嵌入端口不可用） · ${t.title}',
               StateError('embedding port unavailable'));

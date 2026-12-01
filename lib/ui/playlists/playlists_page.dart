@@ -50,7 +50,7 @@ class PlaylistsPage extends ConsumerWidget {
                         defaultPinned: true,
                         onTap: () =>
                             createPlaylistDialog(context, ref),
-                        cover: (ctx, side, onColor) => Stack(
+                        cover: (ctx, side, onColor, size) => Stack(
                           children: [
                             Container(
                               decoration: BoxDecoration(
@@ -88,9 +88,9 @@ class PlaylistsPage extends ConsumerWidget {
                                       id: p.id.toString()))),
                           onLongPress: () =>
                               _playlistMenu(context, ref, p),
-                          cover: (ctx, side, onColor) =>
+                          cover: (ctx, side, onColor, size) =>
                               _letterFace(ctx, p, side, onColor),
-                          name: (ctx, side, onColor) =>
+                          name: (ctx, side, onColor, size) =>
                               _detailFace(ctx, p, side, onColor),
                         ),
                     ],

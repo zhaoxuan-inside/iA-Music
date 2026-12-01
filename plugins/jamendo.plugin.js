@@ -114,6 +114,16 @@ function trackMeta(t) {
 
 // ── source 契约实现（docs/PLUGIN.md §3.2） ───────────────────────────
 
+// ── 自检：目标站点网络状态（宿主服务前询问；不健康则暂停本源服务） ──
+async function health() {
+  try {
+    var r = await IA.fetch({ url: CFG.api, headers: { 'User-Agent': CFG.ua } });
+    return { ok: r.status < 500 };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 async function match(url) {
   var m = /^https?:\/\/(www\.)?jamendo\.com\/(track|album)\/(\d+)/i.exec(String(url || ''));
   if (m) {
@@ -123,7 +133,12 @@ async function match(url) {
 }
 
 async function authKind() { return { kind: 'cookie' }; }
-async function authStart() { return {}; }
+// cookie 导入通道的说明文案由 authStart 带回（宿主登录页取 hint 展示）——
+// Jamendo 复用该通道导入 client_id，不是真 Cookie。
+async function authStart() {
+  return { hint: '登录 = 导入 Jamendo client_id：developer.jamendo.com 免费注册' +
+    '应用（PRODUCT → API）即得。粘贴到下方，本插件代存进凭据沙箱。' };
+}
 async function authPoll() { return { state: 'error', message: '本插件使用 client_id 导入登录' }; }
 
 // cookie 导入页复用为 client_id 粘贴入口（校验规则由插件定义）。

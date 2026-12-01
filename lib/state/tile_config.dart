@@ -78,8 +78,8 @@ Future<void> setTileConfig(
       Map<String, TileItemConfig>.from(map[pageId] ?? const {});
   final old = page[tileId] ?? const TileItemConfig();
   final merged = TileItemConfig(
-    size: size,
-    colorArgb: colorArgb,
+    size: size ?? old.size,
+    colorArgb: colorArgb ?? old.colorArgb,
     pinned: pinned ?? old.pinned,
   );
   if (size == null && colorArgb == null && pinned == null) {

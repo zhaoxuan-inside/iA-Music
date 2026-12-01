@@ -93,23 +93,25 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: '$label 磁贴在位');
     }
 
-    // 2 列网格排版语言：提取 wide → r0 整行；歌名/歌词 → r1；封面/歌手
-    // → r2；向量 wide → r3（TileWall 非虚拟化，视口外也断言得到）
+    // 2 列网格排版语言（2026-11-30 分档修订）：提取 wide → r0 整行；
+    // 歌名 wide → r1 整行；歌词/封面 → r2；歌手 → r3；向量 large →
+    // r4 起 2×2（TileWall 非虚拟化，视口外也断言得到）
     double topOf(String label) => tester.getTopLeft(find.text(label)).dy;
     final topExtract = topOf('提取');
     final row1 = topOf('歌名');
     final row2 = topOf('封面');
-    expect(topOf('歌词'), row1, reason: '歌名/歌词 两个小正方形一行');
-    expect(topOf('歌手'), row2, reason: '封面/歌手 两个小正方形一行');
+    expect(topOf('歌词'), row2, reason: '歌词/封面 两个小正方形一行');
     expect(row1, greaterThan(topExtract), reason: '提取长方形独占一行');
-    expect(row2, greaterThan(row1));
-    expect(topOf('向量'), greaterThan(row2), reason: '向量长方形独占一行');
+    expect(row2, greaterThan(row1), reason: '歌名长方形独占一行');
+    final row3 = topOf('歌手');
+    expect(row3, greaterThan(row2), reason: '歌手小正方形单独一行');
+    expect(topOf('向量'), greaterThan(row3), reason: '向量大正方形独占两行');
 
     // 宽度口径：wide = 2×small + spacing
     final wWide =
         tester.getSize(find.byKey(const ValueKey('process-tile-提取'))).width;
     final wSmall =
-        tester.getSize(find.byKey(const ValueKey('process-tile-歌名'))).width;
+        tester.getSize(find.byKey(const ValueKey('process-tile-歌词'))).width;
     expect(wWide, closeTo(wSmall * 2 + 8, 0.5), reason: '长方形占满整行');
 
     // 三态数字（进度面在翻出后才挂载——磁贴随机翻面，步进扫描命中歌词
@@ -147,7 +149,7 @@ void main() {
 
     // 无渲染异常（2 列原生布局：unit ≈ 167px ≥ 120px，不触发降列）
     expect(tester.takeException(), isNull);
-    // 磁贴仍在（2 列不丢片；向量磁贴为 wide 默认）
+    // 磁贴仍在（2 列不丢片；向量磁贴为 large 默认）
     expect(find.text('提取'), findsOneWidget);
     expect(find.text('向量'), findsOneWidget);
   });

@@ -99,6 +99,16 @@ function isExtractable(f) {
 
 // ── source 契约实现（docs/PLUGIN.md §3.2） ───────────────────────────
 
+// ── 自检：目标站点网络状态（宿主服务前询问；不健康则暂停本源服务） ──
+async function health() {
+  try {
+    var r = await IA.fetch({ url: CFG.host, headers: { 'User-Agent': CFG.ua } });
+    return { ok: r.status < 500 };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 async function match(url) {
   var id = parseIdentifier(url);
   return id ? { id: id } : null;

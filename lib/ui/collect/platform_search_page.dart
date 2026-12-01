@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/design_tokens.dart';
 import '../../state/collect_providers.dart';
+import '../../state/diagnostics.dart';
 import '../shared/ui_kit.dart';
 
 class PlatformSearchPage extends ConsumerStatefulWidget {
@@ -170,8 +171,11 @@ class _PlatformSearchPageState extends ConsumerState<PlatformSearchPage> {
         }
       });
     } on Object catch (e) {
+      // 插件报错不进 UI——只进诊断日志（诚实可查，不脏屏幕）
+      unawaited(
+          ref.read(diagnosticsProvider.notifier).record('站内搜索 · ${widget.name}', e));
       if (mounted) {
-        setState(() => _error = '$e');
+        setState(() => _error = '没有结果');
       }
     } finally {
       if (mounted) {

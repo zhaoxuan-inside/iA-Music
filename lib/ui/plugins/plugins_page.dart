@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/design_tokens.dart';
+import '../../state/collect_providers.dart';
 import '../../state/plugin_providers.dart';
 import '../../state/tile_config.dart';
 import '../components/kit/live_tile.dart';
@@ -54,7 +55,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
           defaultColor: IaColors.canvas,
           defaultPinned: true,
           onTap: () => _addActions(st),
-          cover: (ctx, side, onColor) => Stack(
+          cover: (ctx, side, onColor, size) => Stack(
             children: [
               Container(
                 decoration: BoxDecoration(
@@ -92,7 +93,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                 p.manifest.id, _pluginCover(context, p.manifest.id)),
             onTap: () => Navigator.of(context).push(zuneRoute<void>(
                 builder: (_) => PluginConfigPage(pluginId: p.manifest.id))),
-            cover: (ctx, side, onColor) =>
+            cover: (ctx, side, onColor, size) =>
                 pluginCoverCustomOverride(pageCfg, p.manifest.id)
                     ? Container(
                         alignment: Alignment.center,
@@ -111,7 +112,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                               size: side > 120 ? 44 : 30,
                               color: onColor),
                         )),
-            name: (ctx, side, onColor) => Container(
+            name: (ctx, side, onColor, size) => Container(
               padding: const EdgeInsets.all(IaSpacing.l),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -133,14 +134,29 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                           color: p.enabled ? onColor : onColor.withValues(alpha: 0.5),
                           fontFeatures: const [FontFeature.tabularFigures()])),
                   const SizedBox(height: IaSpacing.xs),
-                  Text(
-                      '${p.manifest.activeCapabilities.contains('source') ? '音频源' : '工具'}'
-                      ' · ${p.enabled ? '已启用' : '已禁用'}',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          color: p.enabled
-                              ? onColor.withValues(alpha: 0.55)
-                              : IaColors.error.withValues(alpha: 0.8))),
+                  // 可用状态：站点健康（插件自检）+ 登录就绪（音频源）。
+                  // 非音频源/禁用插件不参与自检。
+                  Consumer(builder: (ctx, r, _) {
+                    if (!p.enabled ||
+                        !p.manifest.activeCapabilities.contains('source')) {
+                      return Text(
+                          '${p.manifest.activeCapabilities.contains('source') ? '音频源' : '工具'}'
+                          ' · 已禁用',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: IaColors.error.withValues(alpha: 0.8)));
+                    }
+                    final ready = r.watch(sourceReadinessProvider(p.manifest.id)).value;
+                    final readyColor = ready == null
+                        ? onColor.withValues(alpha: 0.55) // 检查中
+                        : ready.healthy
+                            ? const Color(0xFF7CCB4E)
+                            : IaColors.error;
+                    return Text(
+                        '${'音频源'} · 已启用'
+                        '${ready == null ? ' · 检查中' : ' · ${ready.statusLabel}'}',
+                        style: TextStyle(fontSize: 11.5, color: readyColor));
+                  }),
                 ],
               ),
             ),

@@ -384,6 +384,124 @@ class _FlipTileState extends State<FlipTile> with SingleTickerProviderStateMixin
   }
 }
 
+/* ── 磁贴竖滚换面 ─────────────────────────────────────────────────── */
+
+/// WP8 中大磁贴的竖滚换面：正面 [child] 在随机起点整体上滑离场，背面
+/// [back] 自下方同步滑入，停留 [IaMotion.tileFlipHold] 再滑回——节奏与
+/// [FlipTile] 完全同款（进页停 lead → 换面 620ms → 停 hold → 换回循环），
+/// 只是动效从绕纵轴翻转换为**垂直滚动**（大块面翻转的透视变形过烈，
+/// 上下滑动更接近 WP8 中磁贴的呼吸感）。[index] 仅用于参与上限封顶。
+///
+/// 两面各自整片绘制（调用方保证两面等盒子），换面窗口外零变换零重建。
+class SlideTile extends StatefulWidget {
+  const SlideTile({
+    required this.index,
+    required this.back,
+    required this.child,
+    this.random,
+    super.key,
+  });
+
+  /// 参与上限的槽位（超出即恒为正面）。
+  final int index;
+
+  /// 正面（常态显示的内容）。
+  final Widget child;
+
+  /// 背面（换出时露出的次级信息）。
+  final Widget back;
+
+  /// 随机源（测试注入固定种子以确定换出窗口；缺省真随机）。
+  final math.Random? random;
+
+  @override
+  State<SlideTile> createState() => _SlideTileState();
+}
+
+class _SlideTileState extends State<SlideTile>
+    with SingleTickerProviderStateMixin {
+  late final bool _animate = widget.index < IaMotion.tileFlipMaxItems;
+
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: IaMotion.tileFlipCycle,
+  )..addStatusListener((st) {
+      if (st == AnimationStatus.completed) _c.forward(from: 0); // 循环
+    });
+
+  /// 换出窗口起点（与 FlipTile 同一口径：周期允许窗内独立随机）。
+  late final double _start =
+      flipStartFor(widget.random ?? math.Random()).inMicroseconds /
+          IaMotion.tileFlipCycle.inMicroseconds;
+
+  late final double _slideF =
+      IaMotion.tileFlip.inMicroseconds / IaMotion.tileFlipCycle.inMicroseconds;
+  late final double _holdF = IaMotion.tileFlipHold.inMicroseconds /
+      IaMotion.tileFlipCycle.inMicroseconds;
+
+  /// 相位：0=正面 · (0,1)=滑动进度（0 正面起滑，1 背面就位）· 1=背面停留。
+  double _phase(double t) {
+    final s = _start, f = _slideF, h = _holdF;
+    if (t < s) return 0;
+    if (t < s + f) return Curves.easeInOutCubic.transform((t - s) / f);
+    if (t < s + f + h) return 1;
+    if (t < s + f + h + f) {
+      return Curves.easeInOutCubic.transform(1 - (t - s - f - h) / f);
+    }
+    return 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_animate) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_animate) {
+      return widget.child;
+    }
+    return LayoutBuilder(builder: (context, box) {
+      _height = box.maxHeight;
+      return AnimatedBuilder(
+        animation: _c,
+        builder: (context, front) {
+          final p = _phase(_c.value);
+          if (p <= 0) return front!; // 正面停留：零开销
+          if (p >= 1) return widget.back; // 背面停留：零开销
+          // 换面窗口：正面整体上移离场，背面自下方滑入（两面同速位移，
+          // 观感是整面内容被「滚」上去）——位移按磁贴实际高度。
+          return ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform.translate(
+                  offset: Offset(0, -p * _height),
+                  child: front,
+                ),
+                Transform.translate(
+                  offset: Offset(0, (1 - p) * _height),
+                  child: widget.back,
+                ),
+              ],
+            ),
+          );
+        },
+        child: widget.child,
+      );
+    });
+  }
+
+  double _height = 0;
+}
+
 /* ── Tilt ─────────────────────────────────────────────────────────── */
 
 /// WP8 Toolkit「Tilt」按压反馈：按下轻微缩放 [IaMotion.tiltScale]，抬起回弹。

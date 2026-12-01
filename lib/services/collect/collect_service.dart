@@ -138,7 +138,9 @@ class CollectRunner {
         return (false, false, null);
       }
       final (filePath, _, lrc) = switch (source) {
-        'direct' => await _downloadDirect(id, url, title, artist, root.path),
+        // 直链兼容面：极简装配（无插件门面）时保留宿主直下（测试/最小宿主）
+        _ when source == 'direct' && sources == null =>
+          await _downloadDirect(id, url, title, artist, root.path),
         _ => await _extractViaPlugin(
             id, source, url, title, artist, root.path, playlistId),
       };
@@ -243,11 +245,10 @@ class CollectRunner {
     if (plugins == null) {
       throw Exception('来源插件未安装或未启用：$source');
     }
-    final handle = await plugins.byId(source) ??
-        // 清单旧别名/插件换名兜底：按 URL 让插件重新认领一次
-        (await plugins.routeUrl(url) == null
-            ? null
-            : await plugins.byId((await plugins.routeUrl(url))!));
+    // source → 契约面：按 id 找（内置直链源同表可查），查不到按 URL 让
+    // 各源（外挂 + 内置）重新认领一次（清单旧别名/换名兜底）。
+    final SourceContract? handle =
+        await plugins.byId(source) ?? await _rerouteByClaim(plugins, url);
     if (handle == null) {
       throw Exception('来源插件未安装或未启用：$source');
     }
@@ -375,13 +376,20 @@ class CollectRunner {
 
   String _withTrack(String baseUrl, int n) => trackPinUrl(baseUrl, n);
 
+  /// URL 重新认领兜底：让全部源（外挂 + 内置直链）按 URL 认领一次。
+  Future<SourceContract?> _rerouteByClaim(
+      SourcePlugins plugins, String url) async {
+    final id = await plugins.routeUrl(url);
+    return id == null ? null : await plugins.byId(id);
+  }
+
   /// 插件元数据解析（失败短重试一次）：resolve 是提取链路的第一段网络触达，
   /// 设备 DNS/网络瞬态抖动（Wi-Fi↔蜂窝切换的「Failed host lookup」）会把
   /// 整个任务直接打失败——与下载重取直链（_downloadStreamWithRetry）同口径
   /// 重试一次。重试前留 1s 恢复窗口：系统对解析失败有短暂负缓存，立即重试
   /// 大概率撞同一状态。
   Future<Map<String, Object?>> _resolveWithRetry(
-      SourcePluginHandle handle, String baseUrl) async {
+      SourceContract handle, String baseUrl) async {
     try {
       return await handle.resolve(baseUrl) ??
           (throw Exception('插件未返回元数据'));
@@ -396,7 +404,7 @@ class CollectRunner {
   /// 裸 GET（B 站 upos 实证 403）——重取 playurl 会重新分配节点，通常可下。
   /// 取消异常原样上抛不重试；重试前清残留半截 tmp。
   Future<void> _downloadStreamWithRetry(
-      SourcePluginHandle handle,
+      SourceContract handle,
       String trackId,
       String streamUrl,
       Map<String, String> headers,
