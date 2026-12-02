@@ -132,16 +132,22 @@ class EnrichController extends Notifier<EnrichState> {
       var adopted = 0;
       var covered = 0;
       var embedded = 0;
+      var lyricEmbedded = 0;
       var metaActive = midTotal > 0;
       var coverActive = svc.coverChain != null && cTotal > 0;
       var vectorActive = hasPort && vTotal > 0;
       var modelReady = !hasPort; // 无端口即无需前置解析
       final stalls = <String>[];
 
-      // 每轮：元数据一批 → 封面一批 → 向量一批；全部收摊或 200 轮封顶
-      // （每阶段最多 200 批 × 20 = 4000 首，单轮处理量与旧口径同级）。
+      // 词向量池（宿主侧纯计算，无模型依赖）：有歌词 ∩ 无词向量 ∩ 失败<3
+      final lyricTotal = await db.vectorDao.countWithoutLyricVector();
+      var lyricActive = lyricTotal > 0;
+
+      // 每轮：元数据一批 → 封面一批 → 向量一批 → 词向量一批；全部收摊或
+      // 200 轮封顶（每阶段最多 200 批 × 20 = 4000 首，单轮处理量与旧口径
+      // 同级）。
       for (var round = 0;
-          round < 200 && (metaActive || coverActive || vectorActive);
+          round < 200 && (metaActive || coverActive || vectorActive || lyricActive);
           round++) {
         // ── 元数据批：一首歌一条链（指纹 → 文字回退），产物覆盖五阶段
         if (metaActive) {
@@ -252,11 +258,44 @@ class EnrichController extends Notifier<EnrichState> {
             }
           }
         }
+        // ── 词向量批：宿主侧纯计算（无模型/无网络），有词的曲目补词域
+        // 向量——歌词相似电台的数据面。
+        if (lyricActive) {
+          final before = lyricTotal;
+          final (lOk, lProcessed) = await svc.lyricVectorPending(
+            limit: 20,
+            onProgress: (title, _, _) => state = state.copyWith(
+                currentTitle: title,
+                stageCurrent: {...state.stageCurrent, '词向量': title}),
+            onSoftError: (source, e) => unawaited(
+                ref.read(diagnosticsProvider.notifier).record(source, e)),
+          );
+          lyricEmbedded += lOk;
+          final after = await db.vectorDao.countWithoutLyricVector();
+          if (lProcessed == 0 || after >= before || after == 0) {
+            lyricActive = false;
+            if (lProcessed == 0 && before > 0) {
+              stalls.add('词向量中断：连续失败（歌词文件缺失或不可读？）已算 ${before - after}/$before');
+            }
+          }
+        }
+      }
+
+      // 向量收尾诊断：池口径（vector_attempts<3）耗尽但仍有缺口 = 剩余
+      // 曲目全部连续失败暂出池——诚实列出缺口与翻案路径（元数据失败不
+      // 再毒化向量池后，这里只可能是向量自身的解码/推理失败）。
+      if (hasPort) {
+        final vGap = await db.vectorDao.countAliveWithoutVector(model: mid);
+        if (vGap > 0) {
+          stalls.add(
+              '向量中断：还差 $vGap 首未算——全部连续失败暂出池，「重试全部失败项」可翻案');
+        }
       }
 
       // ── 汇总：全部收摊——无中断原因 = 完成；有 = 诚实中断（列明停了哪些阶段）
       final summary = stalls.isEmpty
-          ? '补全完成 · 采纳 $adopted / $midTotal · 封面 $covered · 向量 $embedded/$vTotal'
+          ? '补全完成 · 采纳 $adopted / $midTotal · 封面 $covered · '
+              '向量 $embedded/$vTotal · 词向量 $lyricEmbedded/$lyricTotal'
           : '补全中断 · ${stalls.join(' · ')}';
       state = state.copyWith(
           running: false,
@@ -267,7 +306,8 @@ class EnrichController extends Notifier<EnrichState> {
       unawaited(ref.read(diagnosticsProvider.notifier).record(
           stalls.isEmpty ? '补全' : '补全中断',
           stalls.isEmpty
-              ? '完成 · 采纳 $adopted / $midTotal · 封面 $covered · 向量 $embedded / $vTotal'
+              ? '完成 · 采纳 $adopted / $midTotal · 封面 $covered · '
+                  '向量 $embedded / $vTotal · 词向量 $lyricEmbedded / $lyricTotal'
               : stalls.join(' · ')));
     } on Object catch (e, st) {
       state = state.copyWith(

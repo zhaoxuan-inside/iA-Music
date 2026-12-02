@@ -12,7 +12,6 @@ import '../app/providers.dart';
 import '../domain/entities/track.dart';
 import 'library_providers.dart';
 import 'vector_providers.dart';
-
 /// 听法取材与浏览查询的真实数据门面（UI 只调方法，不触库）。
 class ListenLibrary {
   ListenLibrary(this._db, this._playlistDao, {this.activeModelId});
@@ -51,10 +50,22 @@ class ListenLibrary {
   /// 种子无向量或全库无向量 → 空表（UI 引导先跑补全）。
   Future<List<Track>> similarTo(int trackId, {int limit = 24}) async {
     final mid = await (activeModelId?.call() ?? Future.value(kEmbeddingModel));
-    final rows = await _db.vectorDao.allVectors(mid);
+    return _nearestBy(trackId, mid,
+        kind: 'audio', dim: kEmbeddingDim, limit: limit);
+  }
+
+  /// 歌词相似电台取材：种子曲的词域近邻（kind='lyrics' 余弦 top-K）。
+  Future<List<Track>> lyricsSimilarTo(int trackId, {int limit = 24}) =>
+      _nearestBy(trackId, kLyricVectorModel,
+          kind: 'lyrics', dim: kLyricEmbeddingDim, limit: limit);
+
+  /// 相邻检索公共体：载入 kind 池 → 余弦 top-K → 回取存活曲目。
+  Future<List<Track>> _nearestBy(int trackId, String model,
+      {required String kind, required int dim, int limit = 24}) async {
+    final rows = await _db.vectorDao.allVectors(model, kind: kind);
     final vecs = <int, Float32List>{};
     for (final r in rows) {
-      if (r.dim != kEmbeddingDim) {
+      if (r.dim != dim) {
         continue; // 维度不符（换模型混入旧数据）——防御性丢弃
       }
       vecs[r.trackId] = Float32List.sublistView(r.vec);
@@ -74,8 +85,9 @@ class ListenLibrary {
 final listenLibraryProvider = Provider<ListenLibrary>(
     (ref) => ListenLibrary(ref.watch(dbProvider), ref.watch(dbProvider).playlistDao));
 
-/// 参数化策略的种子曲 id（声音相似是唯一带种子的策略）。
+/// 参数化策略的种子曲 id（声音相似/歌词相似都带种子）。
 const String kListenStrategySimilar = 'similar';
+const String kListenStrategyLyrics = 'lyrics-similar';
 
 /// 随缘策略 id（playing_page 大磁贴直接开播用）。
 const String kListenStrategyRandom = 'random';
@@ -173,6 +185,15 @@ final listenStrategiesProvider = Provider<List<ListenStrategy>>((ref) {
       // 种子缺失属编程错误而非运行态——返回空表走空库引导，不炸 UI
       fetch: (ctx) async =>
           ctx.seedTrackId == null ? [] : lib.similarTo(ctx.seedTrackId!),
+    ),
+    ListenStrategy(
+      id: kListenStrategyLyrics,
+      label: '歌词相似电台',
+      subtitle: '以种子曲的歌词词域近邻随机开播',
+      requiresSeed: true,
+      emptyHint: '暂无歌词向量——先在「歌曲处理」补全歌词与向量',
+      fetch: (ctx) async =>
+          ctx.seedTrackId == null ? [] : lib.lyricsSimilarTo(ctx.seedTrackId!),
     ),
   ];
 });

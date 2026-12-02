@@ -92,6 +92,12 @@ class PlaylistsPage extends ConsumerWidget {
                               _letterFace(ctx, p, side, onColor),
                           name: (ctx, side, onColor, size) =>
                               _detailFace(ctx, p, side, onColor),
+                          // 长/大档：封面图（若有）+ 名称 + 曲数 + 提取
+                          // 进度——三份数据绑定，大磁贴用足面积。
+                          infoWide: (ctx, side, onColor) =>
+                              _coverDataFace(ctx, p, side, onColor),
+                          infoLarge: (ctx, side, onColor) =>
+                              _coverDataFace(ctx, p, side, onColor, large: true),
                         ),
                     ],
                   ),
@@ -240,4 +246,82 @@ class PlaylistsPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 长/大档数据面：封面图（存在时整面铺底）+ 底部名称/曲数/提取进度。
+/// 无封面回退数据视图（与 _detailFace 同构，字号按档位升）。
+Widget _coverDataFace(BuildContext ctx, Playlist p, double side, Color onColor,
+    {bool large = false}) {
+  final accent = Theme.of(ctx).extension<IaPalette>()!.accent;
+  final pend = p.pendingCount;
+  final total = p.trackCount;
+  final frac = total <= 0 ? 0.0 : (pend / total).clamp(0.0, 1.0);
+  final hasCover = p.coverPath != null && File(p.coverPath!).existsSync();
+  return Container(
+    decoration: BoxDecoration(
+      image: hasCover
+          ? DecorationImage(
+              image: FileImage(File(p.coverPath!)), fit: BoxFit.cover)
+          : null,
+      color: hasCover ? null : IaColors.raise,
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 名称与数字压一块半透明深底，封面亮暗都可读
+        Container(
+          width: double.infinity,
+          color: Colors.black.withValues(alpha: 0.55),
+          padding: const EdgeInsets.all(IaSpacing.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(p.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: large ? 18 : 14,
+                      fontWeight: IaType.semibold,
+                      color: Colors.white)),
+              const SizedBox(height: IaSpacing.xs),
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: '${total == 0 && pend > 0 ? '' : total}',
+                      style: TextStyle(
+                          fontSize: large ? 22 : 16,
+                          fontWeight: IaType.light,
+                          color: Colors.white,
+                          fontFeatures: const [
+                            FontFeature.tabularFigures()
+                          ])),
+                  TextSpan(
+                      text: ' 首曲目',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.7))),
+                ]),
+              ),
+              if (pend > 0) ...[
+                const SizedBox(height: IaSpacing.xs),
+                Text('提取中 · $pend',
+                    style: TextStyle(fontSize: 11, color: accent)),
+                const SizedBox(height: IaSpacing.xs),
+                Container(
+                  height: 2,
+                  color: Colors.white24,
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: frac,
+                    child: Container(color: accent),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }

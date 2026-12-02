@@ -16,6 +16,12 @@ const String kDirectoryBrowserRoot = '/storage/emulated/0';
 /// 下载文件命名：'{artist} - {title}.{ext}'（artist 为空时 '{title}.{ext}'）。
 const String kDownloadNamePattern = '@artist - @title';
 
+/// 每源搜索词默认前/后缀（用户可在插件详情页覆盖）。平台知识归各源：
+/// 只有 B站需要「分p」提示（分P合集内容检索口径），其余源原词直搜。
+const Map<String, (String prefix, String suffix)> kDefaultSearchAffixes = {
+  'app.iamusic.bilibili': ('', '分p'),
+};
+
 /// ── 子曲目 pin 约定（宿主专用，插件永远收到无片段的干净 URL） ──────────
 ///
 /// URL 片段 `#ia-track=N`：多子曲目任务只提取第 N 条（1-based）。唯一写入点

@@ -23,6 +23,7 @@ import '../../domain/ports/lyrics_port.dart';
 import '../acoustid/acoustid_client.dart';
 import '../capabilities/domain_plugins.dart';
 import '../covers/cover_chain.dart';
+import 'lyric_vector.dart';
 import 'query_nlp.dart';
 import 'title_normalizer.dart';
 
@@ -255,7 +256,7 @@ class EnrichmentService {
   /// 处理一轮待算向量曲目（顺序；每首独立成败）。
   ///
   /// 池 = 存活 ∩ 无当前 model 向量 ∩ attempts<3（vector_dao.poolForVector）。
-  /// 成功 → upsertVector（打 vectorAt，跨重启续算）；抛错 → bumpEnrichAttempts
+  /// 成功 → upsertVector（打 vectorAt，跨重启续算）；抛错 → bumpVectorAttempts
   /// （≥3 暂出池，与元数据补全同款）。返回 (成功数, 完成数)——语义与
   /// [enrichPending] 一致：零完成时调用方诚实中断，不空转。
   /// 端口级不可用（null / MissingPluginException / 原生 model 错误码）→
@@ -309,10 +310,55 @@ class EnrichmentService {
         ok++;
         completed++;
       } on Object catch (e) {
-        // 单曲失败不阻断整轮：硬失败计数 +1（≥3 暂出池），vectorAt 不打
-        // ——进度条如实停在未处理，待重试。
+        // 单曲失败不阻断整轮：向量独立记账 +1（≥3 暂出池，与元数据
+        // enrich_attempts 分账——元数据失败不得毒化向量池），vectorAt
+        // 不打——进度条如实停在未处理，待重试。
         onError?.call(t.title, e, ['向量']);
-        await _library.bumpEnrichAttempts(t.id);
+        await _db.vectorDao.bumpVectorAttempts(t.id);
+      }
+    }
+    return (ok, completed);
+  }
+
+  /// ── 歌词向量轮：词域主题嵌入（歌词相似电台的数据面） ────────────────
+
+  /// 处理一轮待算词向量曲目（宿主侧纯计算，无模型无网络；每首独立成败）。
+  ///
+  /// 池 = 有歌词（lyrics_meta 真词记账）∩ 无 kind='lyrics' 向量 ∩ 向量
+  /// 失败 <3（vector_dao.poolForLyricVector）。读 lrc 文件 → 词域哈希
+  /// 嵌入（256 维）→ upsertVector(kind: 'lyrics')。文件缺失/解析失败 →
+  /// bumpVectorAttempts（≥3 暂出池——歌词被用户删除的曲目不再空转）。
+  /// 返回 (成功数, 完成数)，语义与 [embedPending] 一致。
+  Future<(int, int)> lyricVectorPending(
+      {int limit = 20,
+      void Function(String currentTitle, int done, int total)? onProgress,
+      void Function(String source, Object error)? onSoftError}) async {
+    final pending = await _db.vectorDao.poolForLyricVector(limit: limit);
+    var ok = 0;
+    var completed = 0;
+    for (final t in pending) {
+      onProgress?.call(t.title, completed, pending.length);
+      try {
+        final meta = await _db.lyricsDao.metaOf(t.id);
+        final path = meta?.lrcPath;
+        if (path == null || !File(path).existsSync()) {
+          throw Exception('歌词文件缺失：$path');
+        }
+        final lrc = await File(path).readAsString();
+        final vec = lyricEmbedding(lrc);
+        await _db.vectorDao.upsertVector(
+          trackId: t.id,
+          model: kLyricVectorModel,
+          dim: kLyricEmbeddingDim,
+          vec: Uint8List.sublistView(vec),
+          kind: 'lyrics',
+        );
+        ok++;
+        completed++;
+      } on Object catch (e) {
+        // 单曲失败不阻断整轮：向量独立记账（≥3 暂出池）
+        onSoftError?.call('补全词向量 · ${t.title}', e);
+        await _db.vectorDao.bumpVectorAttempts(t.id);
       }
     }
     return (ok, completed);

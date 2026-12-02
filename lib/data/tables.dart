@@ -43,6 +43,11 @@ class Tracks extends Table {
 
   /// 元数据补全：true=歌手/歌名待反向重建；enrichedAt=补全完成时刻。
   BoolColumn get needsMeta => boolean().withDefault(const Constant(false))();
+
+  /// 向量轮独立失败计数（与 enrich_attempts 分账：元数据失败不得毒化
+  /// 向量池——曾经共用一个计数器，元数据三败的曲目永远进不了向量批，
+  /// 表现为「向量一直没有进度」而磁贴显示口径是全部存活，永远 0/N）。
+  IntColumn get vectorAttempts => integer().withDefault(const Constant(0))();
   DateTimeColumn get enrichedAt => dateTime().nullable()();
 
   /// 补全阶段完成时刻（结论性：匹配成功或确认无匹配都算已处理；
@@ -116,8 +121,14 @@ class LyricsMeta extends Table {
 class TrackVectors extends Table {
   IntColumn get trackId => integer().references(Tracks, #id)();
 
-  /// 嵌入模型标识（yamnet-1024-v1…）——向量没有模型版本就是死字节；
-  /// 换模型按本列过滤重算，upsert 覆盖旧向量不混用。
+  /// 向量种类：audio = 音频内容（YAMNet，声音相似电台）；
+  /// lyrics = 歌词主题（词域哈希嵌入，歌词相似电台）。
+  /// 同一曲目两类向量并存（词补全后可补算词向量）。
+  TextColumn get kind => text().withDefault(const Constant('audio'))();
+
+  /// 嵌入模型标识（audio: yamnet-1024-v1… / lyrics: lyr-hashing-256-v1）
+  /// ——向量没有模型版本就是死字节；换模型按本列过滤重算，upsert 覆盖
+  /// 旧向量不混用。
   TextColumn get model => text()();
   IntColumn get dim => integer()();
 
@@ -126,7 +137,7 @@ class TrackVectors extends Table {
   DateTimeColumn get vectorAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
-  Set<Column> get primaryKey => {trackId};
+  Set<Column> get primaryKey => {trackId, kind};
 }
 
 /// 推理模型文件登记（模型文件管理域的记账面）。

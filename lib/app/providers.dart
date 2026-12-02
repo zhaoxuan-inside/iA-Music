@@ -19,6 +19,7 @@ import '../adapters/engine/just_audio_engine_adapter.dart';
 import '../adapters/fingerprint/media_codec_chromaprint_adapter.dart';
 import '../adapters/lyrics/lrclib_adapter.dart';
 import '../adapters/metadata/metadata_reader_adapter.dart';
+import '../app/config/collect_config.dart';
 import '../data/database.dart';
 import '../data/models/model_store.dart';
 import '../domain/ports/cover_port.dart';
@@ -162,7 +163,12 @@ final pluginRegistryProvider = FutureProvider<PluginRegistry>((ref) async {
 });
 
 final pluginRuntimeProvider = FutureProvider<PluginRuntimePort>((ref) async {
-  return QuickJsPluginRuntime(registry: await ref.watch(pluginRegistryProvider.future));
+  return QuickJsPluginRuntime(
+      registry: await ref.watch(pluginRegistryProvider.future),
+      // 插件沙箱 IA.log 归口：全系统错误/日志统一进关于页日志模块
+      onPluginLog: (id, line) => unawaited(ref
+          .read(traceLogProvider.notifier)
+          .record('插件 · $id', line)));
 });
 
 // ── 收集域装配（自 state/collect_providers.dart 迁入）──────────────────
@@ -172,7 +178,22 @@ final pluginRuntimeProvider = FutureProvider<PluginRuntimePort>((ref) async {
 final sourcePluginsProvider = FutureProvider<SourcePlugins>((ref) async {
   final registry = await ref.watch(pluginRegistryProvider.future);
   final runtime = await ref.watch(pluginRuntimeProvider.future);
+  final settings = ref.watch(settingsServiceProvider);
   return SourcePlugins(registry, runtime,
+      // 每源搜索词前/后缀：用户配置（settings KV）优先，缺省用内置
+      // 默认（仅 B站默认补「分p」——分P采集提示是它的站内策略）。
+      affixOf: (id) async {
+        final raw = await settings.getString('plugins.search.affix.$id');
+        if (raw != null && raw.isNotEmpty) {
+          try {
+            final j = jsonDecode(raw) as Map<String, dynamic>;
+            return ('${j['p'] ?? ''}', '${j['s'] ?? ''}');
+          } on Object {
+            // 坏配置回退默认
+          }
+        }
+        return kDefaultSearchAffixes[id] ?? ('', '');
+      },
       // 插件 match 抛错（崩/超时）→ 日志可见，不再伪装成「无法识别」
       onMatchError: (id, e, st) => unawaited(
           ref.read(diagnosticsProvider.notifier).record('插件路由 · $id', e, st)));
@@ -291,11 +312,14 @@ final embeddingModelPathProvider = FutureProvider<String?>((ref) async {
   final settings = ref.watch(settingsServiceProvider);
   final urlOverride = await settings.getString(kEmbeddingModelUrlKey);
   try {
-    // 内置资产出位（一次性幂等，正常零下载）→ 在线兜底（资产缺失面）
+    // 内置资产出位（一次性幂等，正常零下载）→ 在线兜底（资产缺失面）。
+    // 资产用 .zbin 扩展名（APK 内 DEFLATE 压缩交付——.tflite 会命中
+    // AGP 默认 noCompress 名单存原样，白占安装包体积；运行时经
+    // rootBundle 读字节流，压缩与否对加载零影响）。
     final bundled = await store.ensureBundled(
       id: kEmbeddingModel,
       loadBytes: () async => (await rootBundle
-              .load('assets/models/yamnet.tflite'))
+              .load('assets/models/yamnet.zbin'))
           .buffer
           .asUint8List(),
       expectedSha256: kEmbeddingModelSha256,

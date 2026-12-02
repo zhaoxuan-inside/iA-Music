@@ -35,3 +35,13 @@ const String kEmbeddingModelSha256 =
 
 /// 预期字节数——长度不符直接判废（不等哈希算完）。
 const int kEmbeddingModelBytes = 16096668;
+
+// ── 歌词向量（kind='lyrics'；宿主侧词域哈希嵌入，无模型下载）──────────
+
+/// 歌词向量引擎标识——track_vectors.model 落账值（kind='lyrics' 行）。
+/// 词域哈希嵌入（确定性特征哈希，宿主 Dart 计算）：换引擎版本号即全池
+/// 重算（旧 kind='lyrics' 行按 model 过滤出池）。
+const String kLyricVectorModel = 'lyr-hashing-256-v1';
+
+/// 歌词向量维度（256 维特征哈希，L2 归一化）。
+const int kLyricEmbeddingDim = 256;

@@ -2,7 +2,7 @@ name: ia_music
 description: "iA-Music — 本地优先的个人音乐库。"
 publish_to: 'none'
 
-version: 1.0.6+41
+version: 1.0.7+42
 
 environment:
   sdk: ^3.13.5
@@ -72,7 +72,7 @@ hooks:
 
 flutter:
   assets:
-    - assets/models/yamnet.tflite
+    - assets/models/yamnet.zbin
     - plugins/bilibili.plugin.js
     - plugins/youtube.plugin.js
     - plugins/jamendo.plugin.js

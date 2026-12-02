@@ -506,7 +506,7 @@ void main() {
       expect(await dao.allVectors('m2'), hasLength(1));
     });
 
-    test('poolForVector 口径：排除已算/三败/缺失，换模型旧向量不算数', () async {
+    test('poolForVector 口径：排除已算/向量三败/缺失，换模型旧向量不算数（与元数据失败分账）', () async {
       final dao = db.vectorDao;
       await db.libraryDao.upsertScannedBatch([
         upsert(rootId, 'p1.mp3', title: 'P1'),
@@ -522,13 +522,17 @@ void main() {
           model: kEmbeddingModel,
           dim: 2,
           vec: vecBytes([1, 0]));
+      // 向量三败（独立计数——元数据失败不再毒化向量池）
       for (var i = 0; i < 3; i++) {
-        await db.libraryDao.bumpEnrichAttempts(by['P3']!.id);
+        await dao.bumpVectorAttempts(by['P3']!.id);
       }
+      // 元数据三败：不再把曲目挡在向量池外（v11 分账）
+      await db.libraryDao.bumpEnrichAttempts(by['P1']!.id);
       await db.libraryDao.markMissing([by['P4']!.id]);
 
       final pool = await dao.poolForVector(model: kEmbeddingModel);
-      expect(pool.map((t) => t.title), ['P1'], reason: '已算/三败/缺失都不进池');
+      expect(pool.map((t) => t.title), ['P1'],
+          reason: '已算/向量三败/缺失都不进池；元数据失败不挡向量');
 
       // 同曲目换模型：旧模型的向量不算数，缺口重现
       final poolOther = await dao.poolForVector(model: 'm-other');
@@ -560,7 +564,7 @@ void main() {
       expect((v.done, v.failed, v.total), (1, 0, 2),
           reason: '向量行独立于元数据结论——全集存活曲目都要算');
 
-      await dao.bumpEnrichAttempts(s2.id);
+      await db.vectorDao.bumpVectorAttempts(s2.id);
       v = await row('向量');
       expect((v.done, v.failed, v.total), (1, 1, 2));
     });

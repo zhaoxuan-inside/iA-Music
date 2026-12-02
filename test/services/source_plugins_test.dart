@@ -1,7 +1,7 @@
-/// SourcePluginHandle.search 测试：关键词默认「分p」后缀 + 结果形状对齐。
+/// SourcePluginHandle.search 测试：关键词原词透传 + 结果形状对齐。
 ///
-/// FakeSession 记录发往插件的实参——验证后缀只落在出站关键词上，
-/// 且用户已自带「分p」（不分大小写）时不重复追加。
+/// 「分p」等前/后缀是每源配置（kDefaultSearchAffixes + 用户 settings），
+/// 在门面组装——handle 本身只收组装后的原词。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +95,12 @@ class _MapRuntime implements PluginRuntimePort {
   Future<PluginSession> open(InstalledPlugin plugin) async => session;
 }
 
+class _NoOpRuntime implements PluginRuntimePort {
+  @override
+  Future<PluginSession> open(InstalledPlugin plugin) async =>
+      throw UnimplementedError();
+}
+
 /// 多插件替身：按插件 id 分发不同 runtime（聚合搜索测试用）。
 class _MultiRuntime implements PluginRuntimePort {
   _MultiRuntime(this.byId);
@@ -120,18 +126,33 @@ class _RegistryPluginRegistry implements PluginRegistry {
 }
 
 void main() {
-  test('search 默认在关键词后追加「分p」发给插件，结果形状照常对齐', () async {
+  test('search：无前缀配置时原词透传（分p 等策略归每源配置层）', () async {
     final runtime = _RecordingRuntime();
     final h = _handle(runtime);
 
     final items = await h.search('夜曲');
 
-    expect(runtime.session.searchKeywords, ['夜曲分p']);
+    expect(runtime.session.searchKeywords, ['夜曲']);
     expect(items.single['title'], '夜曲 分P合集');
     expect(items.single['durationSec'], 210);
   });
 
-  test('关键词已以「分p」结尾（不分大小写）时原样透传', () async {
+  test('门面 queryFor：按每源配置组装前/后缀（用户词不回显）', () async {
+    final session = _MapSession();
+    session.handlers['search'] = (_) => {'items': const []};
+    final registry = _RegistryPluginRegistry([_plugin()]);
+    final sources = SourcePlugins(registry, _MapRuntime(session),
+        affixOf: (_) async => ('周杰伦的', '分p'));
+
+    expect(await sources.queryFor(sources.direct, '夜曲'), '周杰伦的夜曲分p');
+  });
+
+  test('门面 queryFor：无 affixOf 注入 → 原词透传', () async {
+    final sources = SourcePlugins(_RegistryPluginRegistry([]), _NoOpRuntime());
+    expect(await sources.queryFor(sources.direct, '夜曲'), '夜曲');
+  });
+
+  test('关键词已以「分p」结尾（不分大小写）时不再重复追加——组装层不碰用户词', () async {
     final runtime = _RecordingRuntime();
     final h = _handle(runtime);
 

@@ -94,23 +94,21 @@ class DiagnosticsController extends Notifier<DiagEntry?> {
 final diagnosticsProvider =
     NotifierProvider<DiagnosticsController, DiagEntry?>(DiagnosticsController.new);
 
-/// 日志追踪状态：开关 + 追踪期累积的错误条目（上限 200 条，持久化跨重启）。
+/// 日志追踪状态：追踪期累积的错误/插件日志条目（上限 200 条，持久化
+/// 跨重启）——**全系统错误日志的唯一归口**（开关已废止：错误恒入册，
+/// 关于页常驻可复制）。
 class TraceLogState {
-  const TraceLogState({this.enabled = false, this.entries = const []});
+  const TraceLogState({this.entries = const []});
 
-  final bool enabled;
   final List<DiagEntry> entries;
 
-  TraceLogState copyWith({bool? enabled, List<DiagEntry>? entries}) =>
-      TraceLogState(
-        enabled: enabled ?? this.enabled,
-        entries: entries ?? this.entries,
-      );
+  TraceLogState copyWith({List<DiagEntry>? entries}) =>
+      TraceLogState(entries: entries ?? this.entries);
 }
 
-/// 日志追踪控制器：开启后所有错误入册，一键复制文本导出。
+/// 日志追踪控制器：**全系统错误恒入册**（无开关；诊断漏斗 + 插件沙箱
+/// 日志全部归口这里），一键复制文本导出。
 class TraceLogController extends Notifier<TraceLogState> {
-  static const _enabledKey = 'diag.trace.enabled';
   static const _listKey = 'diag.trace.log';
   static const _cap = 200;
 
@@ -126,7 +124,6 @@ class TraceLogController extends Notifier<TraceLogState> {
   Future<void> _load() async {
     try {
       final s = ref.read(settingsServiceProvider);
-      final enabled = await s.getBool(_enabledKey);
       final raw = await s.getString(_listKey);
       final entries = (raw == null || raw.isEmpty)
           ? const <DiagEntry>[]
@@ -134,27 +131,15 @@ class TraceLogController extends Notifier<TraceLogState> {
               .whereType<Map<String, dynamic>>()
               .map(DiagEntry.fromJson)
               .toList());
-      state = TraceLogState(enabled: enabled, entries: entries);
+      state = TraceLogState(entries: entries);
     } on Object {
       // 诊断自身失败不打扰主流程
     }
   }
 
-  Future<void> setEnabled(bool v) async {
-    state = state.copyWith(enabled: v);
-    try {
-      await ref.read(settingsServiceProvider).setBool(_enabledKey, v);
-    } on Object {
-      // 忽略
-    }
-  }
-
-  /// 追踪开关开启时记录；关闭期间不采集（错误仍进最近错误诊断）。
-  /// 同时追加到日志文件（≤100MB 滚动，trace.log）。
+  /// 记录一条（错误/插件沙箱日志）。归口唯一入口——诊断漏斗与插件
+  /// 日志都从这里落册 + 落文件（≤100MB 滚动，trace.log）。
   Future<void> record(String source, Object error, [StackTrace? st]) async {
-    if (!state.enabled) {
-      return;
-    }
     final detail = st == null
         ? '$error'
         : '$error\n${st.toString().split('\n').take(6).join('\n')}';
@@ -181,12 +166,12 @@ class TraceLogController extends Notifier<TraceLogState> {
         .catchError((Object _) {}));
   }
 
-  /// 一键复制文本（关于页按钮）。
+  /// 一键复制文本（关于页日志块，点击即复制）。
   String copyText() {
     if (state.entries.isEmpty) {
-      return 'iA-Music 日志追踪 · 无错误日志';
+      return 'iA-Music 日志 · 无错误日志';
     }
-    return 'iA-Music 日志追踪 · ${state.entries.length} 条\n'
+    return 'iA-Music 日志 · ${state.entries.length} 条\n'
         '${state.entries.map((e) => '── ${e.at} · ${e.source}\n${e.detail}').join('\n\n')}';
   }
 

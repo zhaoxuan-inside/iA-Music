@@ -503,6 +503,18 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _vectorAttemptsMeta = const VerificationMeta(
+    'vectorAttempts',
+  );
+  @override
+  late final GeneratedColumn<int> vectorAttempts = GeneratedColumn<int>(
+    'vector_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _enrichedAtMeta = const VerificationMeta(
     'enrichedAt',
   );
@@ -609,6 +621,7 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
     missingAt,
     addedAt,
     needsMeta,
+    vectorAttempts,
     enrichedAt,
     titleMatchedAt,
     artistMatchedAt,
@@ -785,6 +798,15 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
         needsMeta.isAcceptableOrUnknown(data['needs_meta']!, _needsMetaMeta),
       );
     }
+    if (data.containsKey('vector_attempts')) {
+      context.handle(
+        _vectorAttemptsMeta,
+        vectorAttempts.isAcceptableOrUnknown(
+          data['vector_attempts']!,
+          _vectorAttemptsMeta,
+        ),
+      );
+    }
     if (data.containsKey('enriched_at')) {
       context.handle(
         _enrichedAtMeta,
@@ -939,6 +961,10 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}needs_meta'],
       )!,
+      vectorAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}vector_attempts'],
+      )!,
       enrichedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}enriched_at'],
@@ -1004,6 +1030,11 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
 
   /// 元数据补全：true=歌手/歌名待反向重建；enrichedAt=补全完成时刻。
   final bool needsMeta;
+
+  /// 向量轮独立失败计数（与 enrich_attempts 分账：元数据失败不得毒化
+  /// 向量池——曾经共用一个计数器，元数据三败的曲目永远进不了向量批，
+  /// 表现为「向量一直没有进度」而磁贴显示口径是全部存活，永远 0/N）。
+  final int vectorAttempts;
   final DateTime? enrichedAt;
 
   /// 补全阶段完成时刻（结论性：匹配成功或确认无匹配都算已处理；
@@ -1041,6 +1072,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     this.missingAt,
     required this.addedAt,
     required this.needsMeta,
+    required this.vectorAttempts,
     this.enrichedAt,
     this.titleMatchedAt,
     this.artistMatchedAt,
@@ -1080,6 +1112,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     }
     map['added_at'] = Variable<DateTime>(addedAt);
     map['needs_meta'] = Variable<bool>(needsMeta);
+    map['vector_attempts'] = Variable<int>(vectorAttempts);
     if (!nullToAbsent || enrichedAt != null) {
       map['enriched_at'] = Variable<DateTime>(enrichedAt);
     }
@@ -1132,6 +1165,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           : Value(missingAt),
       addedAt: Value(addedAt),
       needsMeta: Value(needsMeta),
+      vectorAttempts: Value(vectorAttempts),
       enrichedAt: enrichedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(enrichedAt),
@@ -1182,6 +1216,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       missingAt: serializer.fromJson<DateTime?>(json['missingAt']),
       addedAt: serializer.fromJson<DateTime>(json['addedAt']),
       needsMeta: serializer.fromJson<bool>(json['needsMeta']),
+      vectorAttempts: serializer.fromJson<int>(json['vectorAttempts']),
       enrichedAt: serializer.fromJson<DateTime?>(json['enrichedAt']),
       titleMatchedAt: serializer.fromJson<DateTime?>(json['titleMatchedAt']),
       artistMatchedAt: serializer.fromJson<DateTime?>(json['artistMatchedAt']),
@@ -1217,6 +1252,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       'missingAt': serializer.toJson<DateTime?>(missingAt),
       'addedAt': serializer.toJson<DateTime>(addedAt),
       'needsMeta': serializer.toJson<bool>(needsMeta),
+      'vectorAttempts': serializer.toJson<int>(vectorAttempts),
       'enrichedAt': serializer.toJson<DateTime?>(enrichedAt),
       'titleMatchedAt': serializer.toJson<DateTime?>(titleMatchedAt),
       'artistMatchedAt': serializer.toJson<DateTime?>(artistMatchedAt),
@@ -1250,6 +1286,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     Value<DateTime?> missingAt = const Value.absent(),
     DateTime? addedAt,
     bool? needsMeta,
+    int? vectorAttempts,
     Value<DateTime?> enrichedAt = const Value.absent(),
     Value<DateTime?> titleMatchedAt = const Value.absent(),
     Value<DateTime?> artistMatchedAt = const Value.absent(),
@@ -1282,6 +1319,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     missingAt: missingAt.present ? missingAt.value : this.missingAt,
     addedAt: addedAt ?? this.addedAt,
     needsMeta: needsMeta ?? this.needsMeta,
+    vectorAttempts: vectorAttempts ?? this.vectorAttempts,
     enrichedAt: enrichedAt.present ? enrichedAt.value : this.enrichedAt,
     titleMatchedAt: titleMatchedAt.present
         ? titleMatchedAt.value
@@ -1332,6 +1370,9 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       missingAt: data.missingAt.present ? data.missingAt.value : this.missingAt,
       addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
       needsMeta: data.needsMeta.present ? data.needsMeta.value : this.needsMeta,
+      vectorAttempts: data.vectorAttempts.present
+          ? data.vectorAttempts.value
+          : this.vectorAttempts,
       enrichedAt: data.enrichedAt.present
           ? data.enrichedAt.value
           : this.enrichedAt,
@@ -1379,6 +1420,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           ..write('missingAt: $missingAt, ')
           ..write('addedAt: $addedAt, ')
           ..write('needsMeta: $needsMeta, ')
+          ..write('vectorAttempts: $vectorAttempts, ')
           ..write('enrichedAt: $enrichedAt, ')
           ..write('titleMatchedAt: $titleMatchedAt, ')
           ..write('artistMatchedAt: $artistMatchedAt, ')
@@ -1414,6 +1456,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     missingAt,
     addedAt,
     needsMeta,
+    vectorAttempts,
     enrichedAt,
     titleMatchedAt,
     artistMatchedAt,
@@ -1448,6 +1491,7 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           other.missingAt == this.missingAt &&
           other.addedAt == this.addedAt &&
           other.needsMeta == this.needsMeta &&
+          other.vectorAttempts == this.vectorAttempts &&
           other.enrichedAt == this.enrichedAt &&
           other.titleMatchedAt == this.titleMatchedAt &&
           other.artistMatchedAt == this.artistMatchedAt &&
@@ -1480,6 +1524,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
   final Value<DateTime?> missingAt;
   final Value<DateTime> addedAt;
   final Value<bool> needsMeta;
+  final Value<int> vectorAttempts;
   final Value<DateTime?> enrichedAt;
   final Value<DateTime?> titleMatchedAt;
   final Value<DateTime?> artistMatchedAt;
@@ -1510,6 +1555,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     this.missingAt = const Value.absent(),
     this.addedAt = const Value.absent(),
     this.needsMeta = const Value.absent(),
+    this.vectorAttempts = const Value.absent(),
     this.enrichedAt = const Value.absent(),
     this.titleMatchedAt = const Value.absent(),
     this.artistMatchedAt = const Value.absent(),
@@ -1541,6 +1587,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     this.missingAt = const Value.absent(),
     this.addedAt = const Value.absent(),
     this.needsMeta = const Value.absent(),
+    this.vectorAttempts = const Value.absent(),
     this.enrichedAt = const Value.absent(),
     this.titleMatchedAt = const Value.absent(),
     this.artistMatchedAt = const Value.absent(),
@@ -1580,6 +1627,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     Expression<DateTime>? missingAt,
     Expression<DateTime>? addedAt,
     Expression<bool>? needsMeta,
+    Expression<int>? vectorAttempts,
     Expression<DateTime>? enrichedAt,
     Expression<DateTime>? titleMatchedAt,
     Expression<DateTime>? artistMatchedAt,
@@ -1611,6 +1659,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
       if (missingAt != null) 'missing_at': missingAt,
       if (addedAt != null) 'added_at': addedAt,
       if (needsMeta != null) 'needs_meta': needsMeta,
+      if (vectorAttempts != null) 'vector_attempts': vectorAttempts,
       if (enrichedAt != null) 'enriched_at': enrichedAt,
       if (titleMatchedAt != null) 'title_matched_at': titleMatchedAt,
       if (artistMatchedAt != null) 'artist_matched_at': artistMatchedAt,
@@ -1644,6 +1693,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     Value<DateTime?>? missingAt,
     Value<DateTime>? addedAt,
     Value<bool>? needsMeta,
+    Value<int>? vectorAttempts,
     Value<DateTime?>? enrichedAt,
     Value<DateTime?>? titleMatchedAt,
     Value<DateTime?>? artistMatchedAt,
@@ -1675,6 +1725,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
       missingAt: missingAt ?? this.missingAt,
       addedAt: addedAt ?? this.addedAt,
       needsMeta: needsMeta ?? this.needsMeta,
+      vectorAttempts: vectorAttempts ?? this.vectorAttempts,
       enrichedAt: enrichedAt ?? this.enrichedAt,
       titleMatchedAt: titleMatchedAt ?? this.titleMatchedAt,
       artistMatchedAt: artistMatchedAt ?? this.artistMatchedAt,
@@ -1754,6 +1805,9 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     if (needsMeta.present) {
       map['needs_meta'] = Variable<bool>(needsMeta.value);
     }
+    if (vectorAttempts.present) {
+      map['vector_attempts'] = Variable<int>(vectorAttempts.value);
+    }
     if (enrichedAt.present) {
       map['enriched_at'] = Variable<DateTime>(enrichedAt.value);
     }
@@ -1803,6 +1857,7 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
           ..write('missingAt: $missingAt, ')
           ..write('addedAt: $addedAt, ')
           ..write('needsMeta: $needsMeta, ')
+          ..write('vectorAttempts: $vectorAttempts, ')
           ..write('enrichedAt: $enrichedAt, ')
           ..write('titleMatchedAt: $titleMatchedAt, ')
           ..write('artistMatchedAt: $artistMatchedAt, ')
@@ -3304,10 +3359,20 @@ class $TrackVectorsTable extends TrackVectors
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
+    requiredDuringInsert: true,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'REFERENCES tracks (id)',
     ),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('audio'),
   );
   static const VerificationMeta _modelMeta = const VerificationMeta('model');
   @override
@@ -3349,7 +3414,14 @@ class $TrackVectorsTable extends TrackVectors
     defaultValue: currentDateAndTime,
   );
   @override
-  List<GeneratedColumn> get $columns => [trackId, model, dim, vec, vectorAt];
+  List<GeneratedColumn> get $columns => [
+    trackId,
+    kind,
+    model,
+    dim,
+    vec,
+    vectorAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3366,6 +3438,14 @@ class $TrackVectorsTable extends TrackVectors
       context.handle(
         _trackIdMeta,
         trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
       );
     }
     if (data.containsKey('model')) {
@@ -3402,7 +3482,7 @@ class $TrackVectorsTable extends TrackVectors
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {trackId};
+  Set<GeneratedColumn> get $primaryKey => {trackId, kind};
   @override
   TrackVectorRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -3410,6 +3490,10 @@ class $TrackVectorsTable extends TrackVectors
       trackId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}track_id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
       )!,
       model: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -3439,8 +3523,14 @@ class $TrackVectorsTable extends TrackVectors
 class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   final int trackId;
 
-  /// 嵌入模型标识（yamnet-1024-v1…）——向量没有模型版本就是死字节；
-  /// 换模型按本列过滤重算，upsert 覆盖旧向量不混用。
+  /// 向量种类：audio = 音频内容（YAMNet，声音相似电台）；
+  /// lyrics = 歌词主题（词域哈希嵌入，歌词相似电台）。
+  /// 同一曲目两类向量并存（词补全后可补算词向量）。
+  final String kind;
+
+  /// 嵌入模型标识（audio: yamnet-1024-v1… / lyrics: lyr-hashing-256-v1）
+  /// ——向量没有模型版本就是死字节；换模型按本列过滤重算，upsert 覆盖
+  /// 旧向量不混用。
   final String model;
   final int dim;
 
@@ -3449,6 +3539,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   final DateTime vectorAt;
   const TrackVectorRow({
     required this.trackId,
+    required this.kind,
     required this.model,
     required this.dim,
     required this.vec,
@@ -3458,6 +3549,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['track_id'] = Variable<int>(trackId);
+    map['kind'] = Variable<String>(kind);
     map['model'] = Variable<String>(model);
     map['dim'] = Variable<int>(dim);
     map['vec'] = Variable<Uint8List>(vec);
@@ -3468,6 +3560,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   TrackVectorsCompanion toCompanion(bool nullToAbsent) {
     return TrackVectorsCompanion(
       trackId: Value(trackId),
+      kind: Value(kind),
       model: Value(model),
       dim: Value(dim),
       vec: Value(vec),
@@ -3482,6 +3575,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return TrackVectorRow(
       trackId: serializer.fromJson<int>(json['trackId']),
+      kind: serializer.fromJson<String>(json['kind']),
       model: serializer.fromJson<String>(json['model']),
       dim: serializer.fromJson<int>(json['dim']),
       vec: serializer.fromJson<Uint8List>(json['vec']),
@@ -3493,6 +3587,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'trackId': serializer.toJson<int>(trackId),
+      'kind': serializer.toJson<String>(kind),
       'model': serializer.toJson<String>(model),
       'dim': serializer.toJson<int>(dim),
       'vec': serializer.toJson<Uint8List>(vec),
@@ -3502,12 +3597,14 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
 
   TrackVectorRow copyWith({
     int? trackId,
+    String? kind,
     String? model,
     int? dim,
     Uint8List? vec,
     DateTime? vectorAt,
   }) => TrackVectorRow(
     trackId: trackId ?? this.trackId,
+    kind: kind ?? this.kind,
     model: model ?? this.model,
     dim: dim ?? this.dim,
     vec: vec ?? this.vec,
@@ -3516,6 +3613,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   TrackVectorRow copyWithCompanion(TrackVectorsCompanion data) {
     return TrackVectorRow(
       trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      kind: data.kind.present ? data.kind.value : this.kind,
       model: data.model.present ? data.model.value : this.model,
       dim: data.dim.present ? data.dim.value : this.dim,
       vec: data.vec.present ? data.vec.value : this.vec,
@@ -3527,6 +3625,7 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   String toString() {
     return (StringBuffer('TrackVectorRow(')
           ..write('trackId: $trackId, ')
+          ..write('kind: $kind, ')
           ..write('model: $model, ')
           ..write('dim: $dim, ')
           ..write('vec: $vec, ')
@@ -3536,13 +3635,20 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(trackId, model, dim, $driftBlobEquality.hash(vec), vectorAt);
+  int get hashCode => Object.hash(
+    trackId,
+    kind,
+    model,
+    dim,
+    $driftBlobEquality.hash(vec),
+    vectorAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is TrackVectorRow &&
           other.trackId == this.trackId &&
+          other.kind == this.kind &&
           other.model == this.model &&
           other.dim == this.dim &&
           $driftBlobEquality.equals(other.vec, this.vec) &&
@@ -3551,55 +3657,70 @@ class TrackVectorRow extends DataClass implements Insertable<TrackVectorRow> {
 
 class TrackVectorsCompanion extends UpdateCompanion<TrackVectorRow> {
   final Value<int> trackId;
+  final Value<String> kind;
   final Value<String> model;
   final Value<int> dim;
   final Value<Uint8List> vec;
   final Value<DateTime> vectorAt;
+  final Value<int> rowid;
   const TrackVectorsCompanion({
     this.trackId = const Value.absent(),
+    this.kind = const Value.absent(),
     this.model = const Value.absent(),
     this.dim = const Value.absent(),
     this.vec = const Value.absent(),
     this.vectorAt = const Value.absent(),
+    this.rowid = const Value.absent(),
   });
   TrackVectorsCompanion.insert({
-    this.trackId = const Value.absent(),
+    required int trackId,
+    this.kind = const Value.absent(),
     required String model,
     required int dim,
     required Uint8List vec,
     this.vectorAt = const Value.absent(),
-  }) : model = Value(model),
+    this.rowid = const Value.absent(),
+  }) : trackId = Value(trackId),
+       model = Value(model),
        dim = Value(dim),
        vec = Value(vec);
   static Insertable<TrackVectorRow> custom({
     Expression<int>? trackId,
+    Expression<String>? kind,
     Expression<String>? model,
     Expression<int>? dim,
     Expression<Uint8List>? vec,
     Expression<DateTime>? vectorAt,
+    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (trackId != null) 'track_id': trackId,
+      if (kind != null) 'kind': kind,
       if (model != null) 'model': model,
       if (dim != null) 'dim': dim,
       if (vec != null) 'vec': vec,
       if (vectorAt != null) 'vector_at': vectorAt,
+      if (rowid != null) 'rowid': rowid,
     });
   }
 
   TrackVectorsCompanion copyWith({
     Value<int>? trackId,
+    Value<String>? kind,
     Value<String>? model,
     Value<int>? dim,
     Value<Uint8List>? vec,
     Value<DateTime>? vectorAt,
+    Value<int>? rowid,
   }) {
     return TrackVectorsCompanion(
       trackId: trackId ?? this.trackId,
+      kind: kind ?? this.kind,
       model: model ?? this.model,
       dim: dim ?? this.dim,
       vec: vec ?? this.vec,
       vectorAt: vectorAt ?? this.vectorAt,
+      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -3608,6 +3729,9 @@ class TrackVectorsCompanion extends UpdateCompanion<TrackVectorRow> {
     final map = <String, Expression>{};
     if (trackId.present) {
       map['track_id'] = Variable<int>(trackId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
     }
     if (model.present) {
       map['model'] = Variable<String>(model.value);
@@ -3621,6 +3745,9 @@ class TrackVectorsCompanion extends UpdateCompanion<TrackVectorRow> {
     if (vectorAt.present) {
       map['vector_at'] = Variable<DateTime>(vectorAt.value);
     }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
     return map;
   }
 
@@ -3628,10 +3755,12 @@ class TrackVectorsCompanion extends UpdateCompanion<TrackVectorRow> {
   String toString() {
     return (StringBuffer('TrackVectorsCompanion(')
           ..write('trackId: $trackId, ')
+          ..write('kind: $kind, ')
           ..write('model: $model, ')
           ..write('dim: $dim, ')
           ..write('vec: $vec, ')
-          ..write('vectorAt: $vectorAt')
+          ..write('vectorAt: $vectorAt, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -5316,6 +5445,7 @@ typedef $$TracksTableCreateCompanionBuilder = TracksCompanion Function({
   Value<DateTime?> missingAt,
   Value<DateTime> addedAt,
   Value<bool> needsMeta,
+  Value<int> vectorAttempts,
   Value<DateTime?> enrichedAt,
   Value<DateTime?> titleMatchedAt,
   Value<DateTime?> artistMatchedAt,
@@ -5347,6 +5477,7 @@ typedef $$TracksTableUpdateCompanionBuilder = TracksCompanion Function({
   Value<DateTime?> missingAt,
   Value<DateTime> addedAt,
   Value<bool> needsMeta,
+  Value<int> vectorAttempts,
   Value<DateTime?> enrichedAt,
   Value<DateTime?> titleMatchedAt,
   Value<DateTime?> artistMatchedAt,
@@ -5560,6 +5691,11 @@ class $$TracksTableFilterComposer extends Composer<_$IaDatabase, $TracksTable> {
 
   ColumnFilters<bool> get needsMeta => $composableBuilder(
     column: $table.needsMeta,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get vectorAttempts => $composableBuilder(
+    column: $table.vectorAttempts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5836,6 +5972,11 @@ class $$TracksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get vectorAttempts => $composableBuilder(
+    column: $table.vectorAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get enrichedAt => $composableBuilder(
     column: $table.enrichedAt,
     builder: (column) => ColumnOrderings(column),
@@ -5976,6 +6117,11 @@ class $$TracksTableAnnotationComposer
 
   GeneratedColumn<bool> get needsMeta =>
       $composableBuilder(column: $table.needsMeta, builder: (column) => column);
+
+  GeneratedColumn<int> get vectorAttempts => $composableBuilder(
+    column: $table.vectorAttempts,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get enrichedAt => $composableBuilder(
     column: $table.enrichedAt,
@@ -6190,6 +6336,7 @@ class $$TracksTableTableManager
                 Value<DateTime?> missingAt = const Value.absent(),
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<bool> needsMeta = const Value.absent(),
+                Value<int> vectorAttempts = const Value.absent(),
                 Value<DateTime?> enrichedAt = const Value.absent(),
                 Value<DateTime?> titleMatchedAt = const Value.absent(),
                 Value<DateTime?> artistMatchedAt = const Value.absent(),
@@ -6220,6 +6367,7 @@ class $$TracksTableTableManager
                 missingAt: missingAt,
                 addedAt: addedAt,
                 needsMeta: needsMeta,
+                vectorAttempts: vectorAttempts,
                 enrichedAt: enrichedAt,
                 titleMatchedAt: titleMatchedAt,
                 artistMatchedAt: artistMatchedAt,
@@ -6252,6 +6400,7 @@ class $$TracksTableTableManager
                 Value<DateTime?> missingAt = const Value.absent(),
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<bool> needsMeta = const Value.absent(),
+                Value<int> vectorAttempts = const Value.absent(),
                 Value<DateTime?> enrichedAt = const Value.absent(),
                 Value<DateTime?> titleMatchedAt = const Value.absent(),
                 Value<DateTime?> artistMatchedAt = const Value.absent(),
@@ -6282,6 +6431,7 @@ class $$TracksTableTableManager
                 missingAt: missingAt,
                 addedAt: addedAt,
                 needsMeta: needsMeta,
+                vectorAttempts: vectorAttempts,
                 enrichedAt: enrichedAt,
                 titleMatchedAt: titleMatchedAt,
                 artistMatchedAt: artistMatchedAt,
@@ -7785,19 +7935,23 @@ typedef $$LyricsMetaTableProcessedTableManager =
     >;
 typedef $$TrackVectorsTableCreateCompanionBuilder =
     TrackVectorsCompanion Function({
-      Value<int> trackId,
+      required int trackId,
+      Value<String> kind,
       required String model,
       required int dim,
       required Uint8List vec,
       Value<DateTime> vectorAt,
+      Value<int> rowid,
     });
 typedef $$TrackVectorsTableUpdateCompanionBuilder =
     TrackVectorsCompanion Function({
       Value<int> trackId,
+      Value<String> kind,
       Value<String> model,
       Value<int> dim,
       Value<Uint8List> vec,
       Value<DateTime> vectorAt,
+      Value<int> rowid,
     });
 
 final class $$TrackVectorsTableReferences
@@ -7831,6 +7985,11 @@ class $$TrackVectorsTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get model => $composableBuilder(
     column: $table.model,
     builder: (column) => ColumnFilters(column),
@@ -7884,6 +8043,11 @@ class $$TrackVectorsTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get model => $composableBuilder(
     column: $table.model,
     builder: (column) => ColumnOrderings(column),
@@ -7937,6 +8101,9 @@ class $$TrackVectorsTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
   GeneratedColumn<String> get model =>
       $composableBuilder(column: $table.model, builder: (column) => column);
 
@@ -8002,30 +8169,38 @@ class $$TrackVectorsTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> trackId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
                 Value<String> model = const Value.absent(),
                 Value<int> dim = const Value.absent(),
                 Value<Uint8List> vec = const Value.absent(),
                 Value<DateTime> vectorAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => TrackVectorsCompanion(
                 trackId: trackId,
+                kind: kind,
                 model: model,
                 dim: dim,
                 vec: vec,
                 vectorAt: vectorAt,
+                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                Value<int> trackId = const Value.absent(),
+                required int trackId,
+                Value<String> kind = const Value.absent(),
                 required String model,
                 required int dim,
                 required Uint8List vec,
                 Value<DateTime> vectorAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => TrackVectorsCompanion.insert(
                 trackId: trackId,
+                kind: kind,
                 model: model,
                 dim: dim,
                 vec: vec,
                 vectorAt: vectorAt,
+                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(

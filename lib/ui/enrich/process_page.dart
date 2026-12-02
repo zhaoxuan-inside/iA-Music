@@ -1,7 +1,8 @@
 /// 歌曲处理子页：提取 / 歌名 / 歌词 / 封面 / 歌手 / 专辑 / 音轨 / 向量
 /// 八枚磁贴，失败倒序列表收尾（点一条复制其失败日志原文）。
 ///
-/// 磁贴双面（2026-11 重设计定稿 + 2026-11-30 分档内容修订）：
+/// 磁贴双面（2026-11 重设计定稿 + 2026-11-30 分档内容修订；
+/// 轮次汇总/中断原因属日志，归口关于页日志模块，业务磁贴不显示）：
 /// · 封面面（常显）= 任务身份：每任务专属饱和色 + 主图形 + 任务名——
 ///   「颜色即身份」，一眼分辨八个任务；**暗态降饱和**（黑夜模式下饱和
 ///   色块过于突兀，按外观模式把底色降饱和略降亮度，白天保持原色）。
@@ -130,7 +131,6 @@ class ProcessPage extends ConsumerWidget {
                   total: tasks.length,
                   current: runningTask,
                   size: size,
-                  summary: '',
                 ),
               ),
               for (final (i, s) in stages.indexed)
@@ -158,19 +158,10 @@ class ProcessPage extends ConsumerWidget {
                     total: s.total,
                     current: enrich.stageCurrent[s.label],
                     size: size,
-                    summary: enrich.lastSummary,
                   ),
                 ),
             ],
           ),
-          // ── 轮次汇总（含中断原因——向量停在模型不可用这类「为什么没
-          // 进度」的诚实答案，此前只进日志不上屏）──
-          if (enrich.lastSummary.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: IaSpacing.xs),
-              child: Text(enrich.lastSummary,
-                  style: TextStyle(fontSize: 12.5, color: IaColors.textMid)),
-            ),
           TextButton(
             onPressed: enrich.running
                 ? null
@@ -272,10 +263,10 @@ Widget _processCoverFace({
 
 /// 进度面（换出）：深灰固定面板 + 任务色小标 + **按档位分档的数据视图**：
 /// * 小（1×1）：只显示三态数字 + 底部当前歌名——一格之躯不放环形图；
-/// * 长（2×1）：三态环形图（环心 n/总数）+ 数字 + 当前歌名；
-/// * 大（2×2）：更大的环形图 + 数字 + 当前歌名 + 中断原因（空闲显示
-///   占位）——最大档放最全的数据视图。
+/// * 长（2×1）：三态环形图（环心无字）+ 三态数字 + 当前歌名；
+/// * 大（2×2）：更大的环形图 + 三态数字 + 当前歌名。
 /// 全部固定色，黑夜/白天双态同样可读。
+/// （轮次汇总/中断原因属于日志——归口关于页日志模块，业务磁贴不显示。）
 Widget _processProgressFace({
   required String label,
   required _TaskSkin skin,
@@ -284,7 +275,6 @@ Widget _processProgressFace({
   required int total,
   required String? current,
   required TileSize size,
-  required String summary,
 }) {
   final wait = (total - done - failed).clamp(0, total);
   final idle = current == null || current.isEmpty;
@@ -333,40 +323,12 @@ Widget _processProgressFace({
                   SizedBox(
                     width: ringSide,
                     height: ringSide,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        _TriRing(
-                          success: total <= 0
-                              ? 1.0
-                              : (done / total).clamp(0.0, 1.0),
-                          failed: total <= 0
-                              ? 0.0
-                              : (failed / total).clamp(0.0, 1.0),
-                          side: ringSide,
-                        ),
-                        Text.rich(
-                          TextSpan(
-                            text: '$done',
-                            style: TextStyle(
-                                fontSize: size == TileSize.large ? 24 : 17,
-                                fontWeight: FontWeight.w300,
-                                color: Colors.white,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures()
-                                ]),
-                            children: [
-                              TextSpan(
-                                  text: ' /$total',
-                                  style: TextStyle(
-                                      fontSize:
-                                          size == TileSize.large ? 11 : 8.5,
-                                      color: Colors.white
-                                          .withValues(alpha: 0.5))),
-                            ],
-                          ),
-                        ),
-                      ],
+                    child: _TriRing(
+                      success:
+                          total <= 0 ? 1.0 : (done / total).clamp(0.0, 1.0),
+                      failed:
+                          total <= 0 ? 0.0 : (failed / total).clamp(0.0, 1.0),
+                      side: ringSide,
                     ),
                   ),
                   SizedBox(
@@ -379,16 +341,6 @@ Widget _processProgressFace({
                         statsColumn(
                             valueSize: size == TileSize.large ? 16 : 13.5,
                             labelSize: size == TileSize.large ? 11.5 : 10),
-                        if (size == TileSize.large && summary.isNotEmpty) ...[
-                          const SizedBox(height: IaSpacing.s),
-                          Text(summary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.white
-                                      .withValues(alpha: 0.55))),
-                        ],
                       ],
                     ),
                   ),

@@ -10,20 +10,23 @@ import '../tables.dart';
 
 part 'vector_dao.g.dart';
 
-@DriftAccessor(tables: [TrackVectors, Tracks])
+@DriftAccessor(tables: [TrackVectors, Tracks, LyricsMeta])
 class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
   VectorDao(super.db);
 
-  /// 覆盖写（PK=trackId，换模型重算即替换旧向量，不混用）。
+  /// 覆盖写（PK=(trackId, kind)，换模型重算即替换旧向量，不混用）。
+  /// [kind]：audio = 音频内容向量 / lyrics = 歌词主题向量。
   Future<void> upsertVector({
     required int trackId,
     required String model,
     required int dim,
     required Uint8List vec,
+    String kind = 'audio',
   }) {
     return into(trackVectors).insertOnConflictUpdate(
       TrackVectorsCompanion.insert(
-        trackId: Value(trackId),
+        trackId: trackId,
+        kind: Value(kind),
         model: model,
         dim: dim,
         vec: vec,
@@ -35,13 +38,18 @@ class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
       (select(trackVectors)..where((v) => v.trackId.equals(trackId)))
           .getSingleOrNull();
 
-  /// 全量向量（相似检索一次性载入内存索引；按 model 过滤，换模型不混用）。
-  Future<List<TrackVectorRow>> allVectors(String model) =>
-      (select(trackVectors)..where((v) => v.model.equals(model))).get();
+  /// 全量向量（相似检索一次性载入内存索引；按 model+kind 过滤，
+  /// 换模型/跨种类不混用）。
+  Future<List<TrackVectorRow>> allVectors(String model,
+      {String kind = 'audio'}) =>
+      (select(trackVectors)
+            ..where((v) => v.model.equals(model) & v.kind.equals(kind)))
+          .get();
 
-  /// 待算池：存活曲目 ∩ 无该 model 向量 ∩ 连续硬失败 <3，最旧优先。
+  /// 待算池：存活曲目 ∩ 无该 model 向量 ∩ 向量连续失败 <3，最旧优先。
   /// LEFT JOIN 按 (track_id, model) 定位缺口——补全完的曲目也要向量，
-  /// 与元数据池（needsMeta）互不约束。
+  /// 与元数据池（needsMeta）互不约束；失败计数用 tracks.vector_attempts
+  /// （与元数据 enrich_attempts 分账，v11 起）。
   Future<List<Track>> poolForVector({required String model, int limit = 25}) async {
     final rows = await customSelect(
       _poolSelect('SELECT t.id AS t_id, t.root_id, t.rel_path, t.path, '
@@ -65,12 +73,72 @@ class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
     return row.data['cnt'] as int? ?? 0;
   }
 
-  /// 池口径唯一收口：存活 ∩ 无该 model 向量 ∩ 硬失败 <3。
+  /// 存活且无当前模型向量的曲目数（不看失败计数——控制器用它诊断
+  /// 「池已耗尽但还有缺口」的诚实中断面）。
+  Future<int> countAliveWithoutVector({required String model}) async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS cnt FROM tracks t '
+      'LEFT JOIN track_vectors v ON v.track_id = t.id AND v.model = ? '
+      'WHERE t.missing_at IS NULL AND v.track_id IS NULL',
+      variables: [Variable.withString(model)],
+      readsFrom: {tracks},
+    ).getSingle();
+    return row.data['cnt'] as int? ?? 0;
+  }
+
+  // ── 歌词向量池（kind='lyrics'）：有歌词 ∩ 无词向量 ∩ 向量失败 <3 ──
+
+  /// 待算词向量曲目（最旧优先；有词 = lyrics_meta 有真词记账）。
+  Future<List<Track>> poolForLyricVector({int limit = 25}) async {
+    final rows = await customSelect(
+      'SELECT t.id AS t_id, t.root_id, t.rel_path, t.path, '
+          't.title, t.artist, t.album, t.genre, t.duration_ms, t.size_bytes, '
+          't.content_hash, t.audio_format, t.track_no, t.cover_path, '
+          't.added_at, t.missing_at '
+          'FROM tracks t JOIN lyrics_meta lm ON lm.track_id = t.id '
+          'LEFT JOIN track_vectors v '
+          "ON v.track_id = t.id AND v.kind = 'lyrics' "
+          'WHERE t.missing_at IS NULL AND v.track_id IS NULL '
+          "AND lm.kind IN ('sidecar','embedded','online','pasted') "
+          'AND lm.lrc_path IS NOT NULL '
+          'AND t.vector_attempts < 3 ORDER BY t.added_at LIMIT ?',
+      variables: [Variable.withInt(limit)],
+      readsFrom: {tracks, lyricsMeta},
+    ).get();
+    return rows.map(_trackFromRow).toList();
+  }
+
+  /// 待算词向量数量（进度总盘 + 启动恢复守卫）。
+  Future<int> countWithoutLyricVector() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS cnt FROM tracks t JOIN lyrics_meta lm '
+      'ON lm.track_id = t.id '
+      'LEFT JOIN track_vectors v '
+      "ON v.track_id = t.id AND v.kind = 'lyrics' "
+      'WHERE t.missing_at IS NULL AND v.track_id IS NULL '
+      "AND lm.kind IN ('sidecar','embedded','online','pasted') "
+      'AND lm.lrc_path IS NOT NULL '
+      'AND t.vector_attempts < 3',
+      readsFrom: {tracks, lyricsMeta},
+    ).getSingle();
+    return row.data['cnt'] as int? ?? 0;
+  }
+
+  /// 向量轮失败记账（+1；≥3 暂出池）。与元数据 enrich_attempts 分账。
+  Future<void> bumpVectorAttempts(int trackId) {
+    return customUpdate(
+      'UPDATE tracks SET vector_attempts = vector_attempts + 1 WHERE id = ?',
+      variables: [Variable.withInt(trackId)],
+      updates: {tracks},
+    );
+  }
+
+  /// 池口径唯一收口：存活 ∩ 无该 model 向量 ∩ 向量失败 <3。
   String _poolSelect(String projection, {String tail = ''}) =>
       '$projection FROM tracks t LEFT JOIN track_vectors v '
       'ON v.track_id = t.id AND v.model = ? '
       'WHERE t.missing_at IS NULL AND v.track_id IS NULL '
-      'AND t.enrich_attempts < 3 $tail';
+      'AND t.vector_attempts < 3 $tail';
 
   Track _trackFromRow(QueryRow r) => Track(
         id: r.read<int>('t_id'),

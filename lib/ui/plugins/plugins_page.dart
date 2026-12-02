@@ -112,6 +112,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                               size: side > 120 ? 44 : 30,
                               color: onColor),
                         )),
+            // 小正方形档数据面：名称 + 版本大字 + 状态行（禁用/启停在小
+            // 档也要可见）。
             name: (ctx, side, onColor, size) => Container(
               padding: const EdgeInsets.all(IaSpacing.l),
               child: Column(
@@ -128,38 +130,28 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                   const SizedBox(height: IaSpacing.xs),
                   Text('v${p.manifest.version}',
                       style: TextStyle(
-                          fontSize: side > 260 ? 44 : 30,
+                          fontSize: 30,
                           height: 1,
                           fontWeight: IaType.light,
-                          color: p.enabled ? onColor : onColor.withValues(alpha: 0.5),
+                          color: p.enabled
+                              ? onColor
+                              : onColor.withValues(alpha: 0.5),
                           fontFeatures: const [FontFeature.tabularFigures()])),
                   const SizedBox(height: IaSpacing.xs),
-                  // 可用状态：站点健康（插件自检）+ 登录就绪（音频源）。
-                  // 非音频源/禁用插件不参与自检。
-                  Consumer(builder: (ctx, r, _) {
-                    if (!p.enabled ||
-                        !p.manifest.activeCapabilities.contains('source')) {
-                      return Text(
-                          '${p.manifest.activeCapabilities.contains('source') ? '音频源' : '工具'}'
-                          ' · 已禁用',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              color: IaColors.error.withValues(alpha: 0.8)));
-                    }
-                    final ready = r.watch(sourceReadinessProvider(p.manifest.id)).value;
-                    final readyColor = ready == null
-                        ? onColor.withValues(alpha: 0.55) // 检查中
-                        : ready.healthy
-                            ? const Color(0xFF7CCB4E)
-                            : IaColors.error;
-                    return Text(
-                        '${'音频源'} · 已启用'
-                        '${ready == null ? ' · 检查中' : ' · ${ready.statusLabel}'}',
-                        style: TextStyle(fontSize: 11.5, color: readyColor));
-                  }),
+                  if (!p.enabled)
+                    Text('已禁用',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            color: IaColors.error.withValues(alpha: 0.8))),
                 ],
               ),
             ),
+            // 长/大档：完整信息面（能力 + 启停 + 可用状态 + 备注）——
+            // 三份数据绑定的长/大档，大磁贴用足面积。
+            infoWide: (ctx, side, onColor) =>
+                _PluginInfoFace(p: p, side: side, onColor: onColor),
+            infoLarge: (ctx, side, onColor) =>
+                _PluginInfoFace(p: p, side: side, onColor: onColor, large: true),
           ),
       ],
     );
@@ -378,6 +370,74 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 插件信息面（长/大档数据绑定）：能力 + 启停 + 可用状态（音频源自检
+/// 同一缓存）+ 备注；大档字号整体升一级。
+class _PluginInfoFace extends ConsumerWidget {
+  const _PluginInfoFace(
+      {required this.p, required this.side, required this.onColor, this.large = false});
+
+  final InstalledPlugin p;
+  final double side;
+  final Color onColor;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isSource = p.manifest.activeCapabilities.contains('source');
+    final ready = ref.watch(sourceReadinessProvider(p.manifest.id)).value;
+    String status;
+    Color statusColor;
+    if (!p.enabled) {
+      status = '已禁用';
+      statusColor = IaColors.error.withValues(alpha: 0.8);
+    } else if (!isSource) {
+      status = '工具 · 无站点';
+      statusColor = onColor.withValues(alpha: 0.55);
+    } else if (ready == null) {
+      status = '检查中…';
+      statusColor = onColor.withValues(alpha: 0.55);
+    } else {
+      status = ready.statusLabel;
+      statusColor = ready.healthy ? const Color(0xFF7CCB4E) : IaColors.error;
+    }
+    return Container(
+      padding: const EdgeInsets.all(IaSpacing.l),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(p.manifest.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: large ? 16 : 13.5,
+                  fontWeight: IaType.semibold,
+                  color: onColor.withValues(alpha: 0.85))),
+          const SizedBox(height: IaSpacing.xs),
+          Text('v${p.manifest.version}',
+              style: TextStyle(
+                  fontSize: large ? 44 : 30,
+                  height: 1,
+                  fontWeight: IaType.light,
+                  color: onColor,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+          const SizedBox(height: IaSpacing.s),
+          Text('${isSource ? '音频源' : '工具'} · $status',
+              style: TextStyle(fontSize: large ? 13 : 11.5, color: statusColor)),
+          if (p.manifest.notes.isNotEmpty && large) ...[
+            const SizedBox(height: IaSpacing.xs),
+            Text(p.manifest.notes,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11, color: onColor.withValues(alpha: 0.55))),
+          ],
+        ],
       ),
     );
   }

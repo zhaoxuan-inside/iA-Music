@@ -469,6 +469,7 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
     await customStatement('''
       UPDATE tracks SET
         enrich_attempts = 0,
+        vector_attempts = 0,
         needs_meta = 1,
         enriched_at = NULL,
         title_matched_at = NULL,
@@ -573,15 +574,20 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
     final trackTotal = tracks.id.count(
         filter: alive &
             (tracks.trackMatchedAt.isNotNull() | tracks.needsMeta.equals(true)));
-    // 向量：done=已有当前模型向量（join 行 vectorAt 非空）；failed=有硬失败
-    // 记账且尚无向量；total=全部存活（向量独立于元数据结论，全集都要算）。
+    // 向量：done=已有当前模型向量（join 行 vectorAt 非空）；failed=有向量
+    // 失败记账且尚无向量；total=已算 + 待算池（存活 ∩ 无向量 ∩ 向量失败
+    // <3——与执行口径同源，vector_attempts 独立分账不欠元数据的债），
+    // 进度可走满；耗尽缺口由控制器汇总诚实列出。
     final vectorDone =
         tracks.id.count(filter: alive & trackVectors.vectorAt.isNotNull());
     final vectorFailed = tracks.id.count(
         filter: alive &
             trackVectors.trackId.isNull() &
-            tracks.enrichAttempts.isBiggerOrEqualValue(1));
-    final vectorTotal = tracks.id.count(filter: alive);
+            tracks.vectorAttempts.isBiggerOrEqualValue(1));
+    final vectorTotal = tracks.id.count(
+        filter: alive &
+            (trackVectors.vectorAt.isNotNull() |
+                tracks.vectorAttempts.isSmallerThanValue(3)));
     final q = selectOnly(tracks)
       ..join([
         leftOuterJoin(lyricsMeta, lyricsMeta.trackId.equalsExp(tracks.id)),

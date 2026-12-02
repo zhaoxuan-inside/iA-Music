@@ -3,10 +3,13 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/config/collect_config.dart';
+import '../../app/providers.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../state/collect_providers.dart';
 import '../../state/plugin_providers.dart';
@@ -86,9 +89,86 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
         message: st.loggedIn ? '登录成功 · 凭据已入插件沙箱' : '未保存登录态');
   }
 
+  /// 当前生效的搜索词前/后缀（用户配置优先，缺省内置默认）。
+  Future<(String, String)> _affixOf(String pluginId) async {
+    final settings = ref.read(settingsServiceProvider);
+    final raw = await settings.getString('plugins.search.affix.$pluginId');
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final j = jsonDecode(raw) as Map<String, dynamic>;
+        return ('${j['p'] ?? ''}', '${j['s'] ?? ''}');
+      } on Object {
+        // 坏配置回退默认
+      }
+    }
+    return kDefaultSearchAffixes[pluginId] ?? ('', '');
+  }
+
+  /// 搜索词配置：前缀/后缀编辑对话框（音频源详情页；出站关键词组装，
+  /// 不回显到用户原词）。空 = 无附加。
+  Future<void> _searchAffix(InstalledPlugin p) async {
+    final (curP, curS) = await _affixOf(p.manifest.id);
+    if (!mounted) {
+      return;
+    }
+    final pCtrl = TextEditingController(text: curP);
+    final sCtrl = TextEditingController(text: curS);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: IaColors.canvas,
+        title: Text('搜索词 · ${p.manifest.name}',
+            style: TextStyle(
+                fontSize: 20, fontWeight: IaType.light, color: IaColors.textHi)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('发往该源的搜索关键词会拼上前/后缀；只影响出站词，不影响你输入与看到的结果。',
+                style: TextStyle(fontSize: 13, color: IaColors.textMid)),
+            const SizedBox(height: IaSpacing.m),
+            TextField(
+              controller: pCtrl,
+              style: TextStyle(fontSize: 14, color: IaColors.textHi),
+              decoration: const InputDecoration(
+                  hintText: '前缀（留空 = 不加）', isDense: true),
+            ),
+            const SizedBox(height: IaSpacing.m),
+            TextField(
+              controller: sCtrl,
+              style: TextStyle(fontSize: 14, color: IaColors.textHi),
+              decoration: const InputDecoration(
+                  hintText: '后缀（留空 = 不加；B站默认「分p」）', isDense: true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('取消',
+                style: TextStyle(fontSize: 14.5, color: IaColors.textMid)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('保存', style: TextStyle(fontSize: 14.5)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      return;
+    }
+    final settings = ref.read(settingsServiceProvider);
+    await settings.setString(
+        'plugins.search.affix.${p.manifest.id}',
+        jsonEncode({'p': pCtrl.text.trim(), 's': sCtrl.text.trim()}));
+    if (mounted) {
+      showWpToast(context, title: p.manifest.name, message: '搜索词已保存');
+    }
+  }
+
   /// 音频源管理：站内搜索提取 + 退出登录。
-  Future<void> _sourceManage(InstalledPlugin p) async {
-    final handle = await _handleOf(p.manifest.id);
+  Future<void> _sourceManage(InstalledPlugin p) async {    final handle = await _handleOf(p.manifest.id);
     if (!mounted) {
       return;
     }
@@ -289,6 +369,11 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
                     : () => loggedIn || kind == 'none'
                         ? unawaited(_sourceManage(p))
                         : unawaited(_sourceLogin(p)),
+              ),
+              // 每源搜索词前/后缀（所有音频源都可配置；B站默认「分p」）
+              _actionRow(
+                '搜索词前/后缀',
+                onTap: st.busy ? null : () => unawaited(_searchAffix(p)),
               ),
             ],
             // ── 启停 ──

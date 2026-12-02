@@ -120,6 +120,31 @@ class SettingsController extends Notifier<SettingsState> {
 final settingsProvider =
     NotifierProvider<SettingsController, SettingsState>(SettingsController.new);
 
+/// 启动自动播放开关（关于页；开 = 冷启动恢复会话后直接播放，
+/// 关 = 启动不播放。持久化 settings KV，重启生效面）。
+class AutoPlayStartupController extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.keepAlive();
+    unawaited(_load());
+    return false;
+  }
+
+  SettingsService get _settings => ref.watch(settingsServiceProvider);
+
+  Future<void> _load() async {
+    state = await _settings.getBool(SettingKeys.autoPlayStartup);
+  }
+
+  Future<void> set(bool v) async {
+    state = v;
+    await _settings.setBool(SettingKeys.autoPlayStartup, v);
+  }
+}
+
+final autoPlayStartupProvider =
+    NotifierProvider<AutoPlayStartupController, bool>(AutoPlayStartupController.new);
+
 /// 运行时 accent（主题与全部 accent 色面由此驱动）。
 final accentColorProvider =
     Provider<Color>((ref) => ref.watch(settingsProvider).accent);

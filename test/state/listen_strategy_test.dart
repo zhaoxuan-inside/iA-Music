@@ -68,7 +68,7 @@ void main() {
         trackId: by['S3']!.id, model: kEmbeddingModel, dim: kEmbeddingDim, vec: bytes(v2(-1, 0)));
   }
 
-  test('目录：六策略有序 + 编排参数（shuffle/种子/空库文案）', () async {
+  test('目录：七策略有序 + 编排参数（shuffle/种子/空库文案）', () async {
     await seed();
     final strategies = container.read(listenStrategiesProvider);
     expect(strategies.map((s) => s.id), [
@@ -78,9 +78,11 @@ void main() {
       'recent-added',
       'history',
       kListenStrategySimilar,
+      kListenStrategyLyrics,
     ]);
     expect(strategies.where((s) => s.requiresSeed).map((s) => s.id),
-        [kListenStrategySimilar], reason: '声音相似是唯一参数化策略，磁贴跳过');
+        [kListenStrategySimilar, kListenStrategyLyrics],
+        reason: '声音相似/歌词相似是参数化策略，磁贴跳过');
     expect(strategies.firstWhere((s) => s.id == 'history').shuffle, isFalse,
         reason: '历史回放不打乱');
     expect(
@@ -90,7 +92,7 @@ void main() {
         isTrue);
   });
 
-  test('取材接线：六策略 fetch 全部连通', () async {
+  test('取材接线：七策略 fetch 全部连通', () async {
     await seed();
     final strategies = container.read(listenStrategiesProvider);
     Future<List<dynamic>> fetch(String id) =>

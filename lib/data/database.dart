@@ -61,7 +61,7 @@ class IaDatabase extends _$IaDatabase {
   IaDatabase.connect(super.e);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -136,6 +136,40 @@ class IaDatabase extends _$IaDatabase {
                 'album_matched_at INTEGER');
             await ensureCol('tracks', 'track_matched_at',
                 'track_matched_at INTEGER');
+          }
+          if (from < 11) {
+            // v11：向量轮独立失败计数——与 enrich_attempts 分账（v10 及
+            // 以前共用，元数据三败的曲目永远进不了向量批，「向量一直没
+            // 有进度」的根因）。幂等加列。
+            await ensureCol('tracks', 'vector_attempts',
+                'vector_attempts INTEGER NOT NULL DEFAULT 0');
+          }
+          if (from < 12) {
+            // v12：向量分表按种类扩容（kind 列 + (track_id, kind) 复合
+            // 主键）——音频向量与歌词向量并存。已存在的旧表整表重建
+            // （存量行全部标记 audio）；缺表（更老库）由 createAll 幂等
+            // 建新表，不再重建。
+            await m.createAll();
+            final rows =
+                await customSelect('PRAGMA table_info(track_vectors)').get();
+            final cols = [for (final r in rows) r.data['name'] as String];
+            if (cols.isNotEmpty && !cols.contains('kind')) {
+              await customStatement('CREATE TABLE track_vectors_new ('
+                  'track_id INTEGER NOT NULL REFERENCES tracks (id), '
+                  "kind TEXT NOT NULL DEFAULT 'audio', "
+                  'model TEXT NOT NULL, '
+                  'dim INTEGER NOT NULL, '
+                  'vec BLOB NOT NULL, '
+                  'vector_at INTEGER NOT NULL, '
+                  'PRIMARY KEY (track_id, kind))');
+              await customStatement(
+                  'INSERT INTO track_vectors_new (track_id, kind, model, '
+                  "dim, vec, vector_at) SELECT track_id, 'audio', model, "
+                  'dim, vec, vector_at FROM track_vectors');
+              await customStatement('DROP TABLE track_vectors');
+              await customStatement(
+                  'ALTER TABLE track_vectors_new RENAME TO track_vectors');
+            }
           }
         },
         beforeOpen: (details) async {

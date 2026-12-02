@@ -7,6 +7,7 @@ mixin _$VectorDaoMixin on DatabaseAccessor<IaDatabase> {
   $RepositoryRootsTable get repositoryRoots => attachedDatabase.repositoryRoots;
   $TracksTable get tracks => attachedDatabase.tracks;
   $TrackVectorsTable get trackVectors => attachedDatabase.trackVectors;
+  $LyricsMetaTable get lyricsMeta => attachedDatabase.lyricsMeta;
   VectorDaoManager get managers => VectorDaoManager(this);
 }
 
@@ -22,4 +23,6 @@ class VectorDaoManager {
       $$TracksTableTableManager(_db.attachedDatabase, _db.tracks);
   $$TrackVectorsTableTableManager get trackVectors =>
       $$TrackVectorsTableTableManager(_db.attachedDatabase, _db.trackVectors);
+  $$LyricsMetaTableTableManager get lyricsMeta =>
+      $$LyricsMetaTableTableManager(_db.attachedDatabase, _db.lyricsMeta);
 }

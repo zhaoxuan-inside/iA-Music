@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/providers.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../state/collect_providers.dart';
 import '../../state/diagnostics.dart';
@@ -160,7 +161,9 @@ class _PlatformSearchPageState extends ConsumerState<PlatformSearchPage> {
         }
         return;
       }
-      final out = await handle.search(q);
+      // 出站关键词按每源前/后缀配置组装（B站默认「分p」等）
+      final sources = await ref.read(sourcePluginsProvider.future);
+      final out = await handle.search(await sources.queryFor(handle, q));
       if (!mounted) {
         return;
       }

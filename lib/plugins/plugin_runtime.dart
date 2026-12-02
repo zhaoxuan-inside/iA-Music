@@ -28,6 +28,8 @@ abstract class PluginSession {
 }
 
 /// 运行时工厂。宿主只依赖这个端口；QuickJS 实现可替换。
+/// [onPluginLog] = 插件沙箱 IA.log 的归口回调（宿主注入——日志进关于页
+/// 日志模块；null = 只留在会话内存）。
 abstract class PluginRuntimePort {
   Future<PluginSession> open(InstalledPlugin plugin);
 }

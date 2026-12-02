@@ -111,6 +111,15 @@ Future<void> showTrackMenu(
           toastMessage: '以「${track.title}」的声学画像取材'),
     ),
     (
+      '歌词相似电台 ♪',
+      () => startRadio(ref, context,
+          strategyById(
+              ref.read(listenStrategiesProvider), kListenStrategyLyrics),
+          ctx: ListenContext(seedTrackId: track.id),
+          toastTitle: '歌词相似电台',
+          toastMessage: '以「${track.title}」的歌词词域取材'),
+    ),
+    (
       '编辑歌曲信息…',
       () => openTrackEdit(context, track),
     ),

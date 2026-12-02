@@ -143,24 +143,12 @@ class SourcePluginHandle implements SourceContract {
     return _callMap('lyrics', [trackId], timeout: const Duration(seconds: 20));
   }
 
-  /// 发往插件的搜索关键词默认后缀（站内搜索策略；不回显给用户——
-  /// 输入框与结果列表仍显示用户原词）。
-  static const String _searchSuffix = '分p';
-
-  /// 组装发往插件的关键词：原词去空白后默认追加「分p」；用户已自带
-  /// （不分大小写）则原样透传，避免「分p分p」。
-  static String _withSearchSuffix(String q) {
-    final query = q.trim();
-    return query.toLowerCase().endsWith(_searchSuffix)
-        ? query
-        : '$query$_searchSuffix';
-  }
-
-  /// 站内搜索（docs/PLUGIN.md §3.2）。插件收到的关键词默认带「分p」后缀。
+  /// 站内搜索（docs/PLUGIN.md §3.2）。关键词由调用方按每源配置组装
+  /// 前缀/后缀（见 [SourcePlugins.queryFor]），这里原样透传。
   @override
   Future<List<Map<String, Object?>>> search(String q) async {
     await _gate();
-    final r = await _callMap('search', [_withSearchSuffix(q)],
+    final r = await _callMap('search', [q],
         timeout: const Duration(seconds: 20));
     final items = r?['items'];
     if (items is! List) {
@@ -215,11 +203,28 @@ class SourcePluginHandle implements SourceContract {
 
 /// 已启用音频源插件的枚举与路由（含内置直链源 [direct]）。
 class SourcePlugins {
-  SourcePlugins(this._registry, this._runtime, {this.onMatchError, DirectSourcePlugin? direct})
+  SourcePlugins(this._registry, this._runtime,
+      {this.onMatchError, DirectSourcePlugin? direct, this.affixOf})
       : direct = direct ?? DirectSourcePlugin();
 
   final PluginRegistry _registry;
   final PluginRuntimePort _runtime;
+
+  /// 每源搜索词前缀/后缀查询（用户配置优先，缺省用内置默认——
+  /// 如 B站默认「分p」后缀）。null = 无配置，原词透传。
+  final Future<(String prefix, String suffix)> Function(String pluginId)?
+      affixOf;
+
+  /// 组装发往某源的关键词：用户原词 + 该源配置的前/后缀。前/后缀只在
+  /// 出站关键词生效——输入框与结果列表仍显示用户原词。
+  Future<String> queryFor(SourceContract source, String q) async {
+    final affixOf = this.affixOf;
+    if (affixOf == null) {
+      return q;
+    }
+    final (prefix, suffix) = await affixOf(source.id);
+    return '$prefix$q$suffix';
+  }
 
   /// 内置直链源：裸音频直链的认领/解析/透传（不进插件中心、不参聚合搜索）。
   final DirectSourcePlugin direct;
@@ -343,9 +348,11 @@ class SourcePlugins {
       Object? error;
       var items = const <Map<String, Object?>>[];
       try {
-        items = await h.search(q);
+        // 出站关键词按每源前/后缀配置组装；插件报错随事件带回
+        // （调用方记日志），不打断其余插件。
+        items = await h.search(await queryFor(h, q));
       } on Object catch (e) {
-        error = e; // 报错随事件带回（调用方记日志），不打断其余插件
+        error = e;
       }
       if (!ctrl.isClosed) {
         ctrl.add(SourceSearchReply(h.id, h.name, items, error));

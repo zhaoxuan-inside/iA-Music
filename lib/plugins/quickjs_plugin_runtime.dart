@@ -77,24 +77,33 @@ var IA = {
 ''';
 
 class QuickJsPluginRuntime implements PluginRuntimePort {
-  const QuickJsPluginRuntime({required this.registry});
+  const QuickJsPluginRuntime(
+      {required this.registry, this.onPluginLog});
 
   /// 凭据沙箱（KV）与日志落地。
   final PluginRegistry registry;
 
+  /// 插件沙箱 IA.log 归口回调（组合根注入 → 关于页日志模块；
+  /// 参数 = 插件 id + 单行日志）。
+  final void Function(String pluginId, String line)? onPluginLog;
+
   @override
   Future<PluginSession> open(InstalledPlugin plugin) async {
-    final session = _QuickJsSession._(plugin, registry);
+    final session = _QuickJsSession._(plugin, registry, onPluginLog);
     session._init();
     return session;
   }
 }
 
 class _QuickJsSession implements PluginSession {
-  _QuickJsSession._(this.plugin, this.registry);
+  _QuickJsSession._(this.plugin, this.registry,
+      [this.onPluginLog]);
 
   final InstalledPlugin plugin;
   final PluginRegistry registry;
+
+  /// IA.log 归口回调（宿主注入；null = 只留会话内存）。
+  final void Function(String pluginId, String line)? onPluginLog;
 
   late final JavascriptRuntime _rt;
   final _logs = <String>[];
@@ -136,7 +145,10 @@ class _QuickJsSession implements PluginSession {
     });
     _rt.onMessage('ia.log', (dynamic args) {
       if (args is List<Object?>) {
-        _logs.add(args.map((e) => e?.toString() ?? 'null').join(' '));
+        final line = args.map((e) => e?.toString() ?? 'null').join(' ');
+        _logs.add(line);
+        // 归口：插件沙箱日志进关于页日志模块（宿主注入回调）
+        onPluginLog?.call(plugin.manifest.id, line);
       }
       return null;
     });

@@ -77,6 +77,12 @@ class PlaybackService {
     _sub = _engine.events.listen(_onEvent);
     if (resumeSession) {
       await _tryRestore();
+      // 自动播放开关（关于页）：开启 = 冷启动恢复会话后**直接播放**
+      // （恢复失败保持自愈路径，不硬推——下一次播放自动重装载）；关闭
+      // = 启动不播放，队列/断点就位等用户点。
+      if (await _settings.getBool(SettingKeys.autoPlayStartup)) {
+        await _engine.play();
+      }
     }
     // 历史修剪限制表无限增长（播放次数已在 tracks.plays 物化，不影响统计）。
     unawaited(_history.prune());

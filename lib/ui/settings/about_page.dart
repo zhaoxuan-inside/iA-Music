@@ -1,9 +1,11 @@
 /// 关于子页：语言（置顶）+ 应用信息（版本读安装包元数据）+
-/// 诊断日志（全 App 唯一日志出口）。
+/// 诊断日志（全系统错误日志唯一归口，点击即复制）。
 ///
 /// 唯一入口 = 设置页直达；风格与 Hub 页同基线（PageHeader 固定页头，
 /// 无返回钮——返回走系统手势）。
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -66,6 +68,27 @@ class AboutSubPage extends ConsumerWidget {
                       size: 14, color: IaColors.textLow),
                 ],
               ),
+            ),
+          ),
+          // 自动播放开关：开 = 启动 APP 直接播放（恢复上次会话并起播）；
+          // 关 = 启动不播放（队列/断点就位，等用户点）。
+          Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: IaSpacing.m, vertical: IaSpacing.l),
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: IaColors.hairline))),
+            child: Row(
+              children: [
+                Text('自动播放',
+                    style: TextStyle(
+                        fontSize: IaType.list, color: IaColors.textHi)),
+                const Spacer(),
+                WpSwitch(
+                  value: ref.watch(autoPlayStartupProvider),
+                  onChanged: (v) => unawaited(
+                      ref.read(autoPlayStartupProvider.notifier).set(v)),
+                ),
+              ],
             ),
           ),
           _InfoRow(
@@ -135,9 +158,9 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// 诊断日志区块（关于页 · 全 App 唯一日志出口）：日志开关 + 条数 +
-/// 复制/清除（唯一一套按钮；不展示日志详情——详情随「复制」带走）。
-/// 有未清除错误时边框转红提示。
+/// 诊断日志区块（关于页 · 全系统错误日志唯一归口）：条数 + 复制/清除
+/// （不展示日志详情——详情随「复制」带走；**点击整块即复制**）。
+/// 有未清除错误时边框转红提示。错误恒入册（无开关）。
 class _LogBlock extends ConsumerWidget {
   const _LogBlock();
 
@@ -147,63 +170,65 @@ class _LogBlock extends ConsumerWidget {
     final hasError = ref.watch(diagnosticsProvider) != null;
     final p = Theme.of(context).extension<IaPalette>()!;
 
-    return Container(
-      padding: const EdgeInsets.all(IaSpacing.m),
-      decoration: BoxDecoration(
-        border: Border.all(
-            color: hasError
-                ? IaColors.error.withValues(alpha: 0.5)
-                : trace.enabled
-                    ? p.accent.withValues(alpha: 0.5)
-                    : IaColors.hairlineStrong),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('日志',
-                    style: TextStyle(
-                        fontSize: IaType.list, color: IaColors.textHi)),
-              ),
-              WpSwitch(
-                value: trace.enabled,
-                onChanged: (v) =>
-                    ref.read(traceLogProvider.notifier).setEnabled(v),
-              ),
-            ],
-          ),
-          if (trace.enabled) ...[
-            const SizedBox(height: IaSpacing.m),
+    Future<void> copy() async {
+      final text = ref.read(traceLogProvider.notifier).copyText();
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) {
+        showWpToast(context, title: '日志', message: '已复制全部错误日志');
+      }
+    }
+
+    return InkWell(
+      onTap: () => unawaited(copy()),
+      child: Container(
+        padding: const EdgeInsets.all(IaSpacing.m),
+        decoration: BoxDecoration(
+          border: Border.all(
+              color: hasError
+                  ? IaColors.error.withValues(alpha: 0.5)
+                  : p.accent.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                Text('${trace.entries.length} 条日志',
-                    style: TextStyle(fontSize: 13.5, color: p.accent)),
+                Expanded(
+                  child: Text('日志',
+                      style: TextStyle(
+                          fontSize: IaType.list, color: IaColors.textHi)),
+                ),
+                Text('${trace.entries.length} 条错误日志 · 点击复制',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        color: trace.entries.isEmpty
+                            ? IaColors.textLow
+                            : p.accent)),
+              ],
+            ),
+            const SizedBox(height: IaSpacing.s),
+            Row(
+              children: [
                 const Spacer(),
                 TextButton(
-                  onPressed: () async {
-                    final text =
-                        ref.read(traceLogProvider.notifier).copyText();
-                    await Clipboard.setData(ClipboardData(text: text));
-                    if (context.mounted) {
-                      showWpToast(context,
-                          title: '日志', message: '已复制全部错误日志');
-                    }
-                  },
+                  onPressed: trace.entries.isEmpty
+                      ? null
+                      : () => unawaited(copy()),
                   child: Text('复制',
                       style: TextStyle(fontSize: 13.5, color: p.accent)),
                 ),
                 TextButton(
-                  onPressed: () =>
-                      ref.read(traceLogProvider.notifier).clear(),
+                  onPressed: trace.entries.isEmpty
+                      ? null
+                      : () =>
+                          ref.read(traceLogProvider.notifier).clear(),
                   child: Text('清除',
                       style: TextStyle(fontSize: 13.5, color: IaColors.textLow)),
                 ),
               ],
             ),
           ],
-        ],
+        ),
       ),
     );
   }

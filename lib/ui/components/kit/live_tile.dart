@@ -17,6 +17,11 @@ import '../../../app/theme/design_tokens.dart';
 import '../../../state/tile_config.dart';
 import '../../motion/wp_motion.dart';
 
+/// 三参信息面构建器升格为四参签名（长/大档差异化数据的桥接）。
+Widget? Function(BuildContext, double, Color, TileSize)? _lift(
+        Widget? Function(BuildContext, double, Color)? f) =>
+    f == null ? null : (ctx, side, onColor, _) => f(ctx, side, onColor);
+
 /// 磁贴规格（页面注册面；faces 按 side 构建以便内容自适应尺寸）。
 class TileSpec {
   const TileSpec({
@@ -26,6 +31,8 @@ class TileSpec {
     this.defaultPinned = false,
     required this.cover,
     this.name,
+    this.infoWide,
+    this.infoLarge,
     this.onTap,
     this.onLongPress,
   });
@@ -47,6 +54,15 @@ class TileSpec {
   /// 铭牌面（null = 单面磁贴，不参与翻转，编辑态不显定住钮）。
   final Widget? Function(
       BuildContext, double side, Color onColor, TileSize size)? name;
+
+  /// 长方形档的差异化数据面（缺省回退 [name]）——每个磁贴允许绑定
+  /// 三份数据，对应 小正方形/长方形/大正方形 三档要显示的信息。
+  final Widget? Function(BuildContext ctx, double side, Color onColor)?
+      infoWide;
+
+  /// 大正方形档的差异化数据面（缺省回退 [infoWide] → [name]）。
+  final Widget? Function(BuildContext ctx, double side, Color onColor)?
+      infoLarge;
 
   final VoidCallback? onTap;
 
@@ -204,7 +220,7 @@ class _TileWallState extends ConsumerState<TileWall> {
             Padding(
               padding: const EdgeInsets.only(bottom: IaSpacing.m),
               child: Row(children: [
-                Text('编辑模式：四角拖拽改尺寸 · 点磁贴换底色',
+                Text('编辑中 · 拖边/角换档 · 点磁贴换底色',
                     style:
                         TextStyle(fontSize: 12.5, color: IaColors.textMid)),
                 const Spacer(),
@@ -283,27 +299,35 @@ class _LiveTile extends ConsumerStatefulWidget {
   ConsumerState<_LiveTile> createState() => _LiveTileState();
 }
 
-class _LiveTileState extends ConsumerState<_LiveTile> {
+class _LiveTileState extends ConsumerState<_LiveTile>
+    with SingleTickerProviderStateMixin {
   Timer? _editHoldTimer; // 3s 编辑长按（Raw Listener 计，不进竞技场）
-  Timer? _hintTimer; // 按住提示延迟入场（轻点不闪遮罩）
   Offset? _holdOrigin;
   bool _menuOpenedInHold = false;
-  bool _holding = false; // 按住中 → 显「继续按住进编辑」提示（可发现性）
+
+  /// 编辑态轻微抖动（持续小幅摆动，配合同档轻微缩小——iOS 图标编辑
+  /// 手感的 WP 化）。只在编辑模式跑，进/出模式启停。
+  late final AnimationController _wobble =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
+
+  @override
+  void didUpdateWidget(_LiveTile old) {
+    super.didUpdateWidget(old);
+    if (widget.editing != old.editing) {
+      widget.editing ? _wobble.repeat() : _wobble.stop();
+    }
+  }
 
   @override
   void dispose() {
     _editHoldTimer?.cancel();
-    _hintTimer?.cancel();
+    _wobble.dispose();
     super.dispose();
   }
 
-  /// 撤销本轮按守（滚动/拖拽/松手）：提示条与编辑计时一并收掉。
+  /// 撤销本轮按守（滚动/拖拽/松手）：编辑计时一并收掉。
   void _abortHold() {
     _editHoldTimer?.cancel();
-    _hintTimer?.cancel();
-    if (mounted && _holding) {
-      setState(() => _holding = false);
-    }
   }
 
   Color get _bg {
@@ -328,14 +352,22 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
           child: Container(
               color: _bg,
               child: spec.cover(context, faceSide, _onBg, widget.size)));
-      final nameFace = spec.name == null
+      // 数据面按档位取：小 = name；长 = infoWide ?? name；大 =
+      // infoLarge ?? infoWide ?? name——三份数据绑定的取用点。
+      final infoBuilder = switch (widget.size) {
+        TileSize.large =>
+          _lift(spec.infoLarge) ?? _lift(spec.infoWide) ?? spec.name,
+        TileSize.wide => _lift(spec.infoWide) ?? spec.name,
+        TileSize.small => spec.name,
+      };
+      final nameFace = infoBuilder == null
           ? null
           : KeyedSubtree(
               key: const ValueKey('face-name'),
               child: Container(
                   color: _bg,
-                  child: spec.name!(context, faceSide, _onBg, widget.size)));
-
+                  child: infoBuilder(
+                      context, faceSide, _onBg, widget.size)));
       // 换面动效按档位分型：小磁贴绕纵轴翻转（WP8 live tile 招牌）；
       // 长/大磁贴**不翻转**——大块面翻转透视过烈，改上下滚动换面
       // （SlideTile，节奏同翻转）。定住/编辑态/单面磁贴恒显封面面。
@@ -359,7 +391,27 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
         );
       }
 
-      // 编辑态：四角柄 + 右上定住钮 + 点按开色板；常态：长按 3s 进编辑 + onTap
+      // 编辑态：磁贴轻微缩小 + 持续小幅抖动；手柄全部隐形（四点 +
+      // 左/右/下三边），拖拽逐级三档互转。
+      final content = widget.editing
+          ? AnimatedBuilder(
+              animation: _wobble,
+              builder: (_, child) {
+                final angle =
+                    math.sin(_wobble.value * 2 * math.pi) * 0.011; // ≈±0.6°
+                return Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..rotateZ(angle)
+                    ..scaleByDouble(0.96, 0.96, 1.0, 1.0),
+                  child: child,
+                );
+              },
+              child: body,
+            )
+          : body;
+
+      // 编辑态：隐形手柄 + 右上定住钮 + 点按开色板；常态：长按 3s 进编辑 + onTap
       return Stack(
         children: [
           Positioned.fill(
@@ -371,18 +423,10 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
                 _holdOrigin = d.position;
                 _menuOpenedInHold = false;
                 _editHoldTimer?.cancel();
-                _hintTimer?.cancel();
-                // 提示条延迟入场：轻点/短按不闪遮罩，按住 600ms 才亮
-                _hintTimer = Timer(const Duration(milliseconds: 600), () {
-                  if (mounted) {
-                    setState(() => _holding = true);
-                  }
-                });
                 _editHoldTimer = Timer(const Duration(seconds: 3), () {
                   if (!mounted) {
                     return;
                   }
-                  _hintTimer?.cancel();
                   if (_menuOpenedInHold && context.mounted) {
                     Navigator.of(context).pop();
                   }
@@ -408,39 +452,10 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
                         _menuOpenedInHold = true;
                         spec.onLongPress!();
                       },
-                child: body,
+                child: content,
               ),
             ),
           ),
-          // 按住提示条：3s 编辑长按的可发现性 cues（编辑态无意义不显）
-          if (_holding && !widget.editing)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  alignment: Alignment.center,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: IaSpacing.l, vertical: IaSpacing.m),
-                    color: Colors.black.withValues(alpha: 0.72),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('继续按住，进入磁贴编辑',
-                            style: TextStyle(
-                                fontSize: 12.5, color: Colors.white)),
-                        const SizedBox(height: IaSpacing.s),
-                        const SizedBox(
-                          width: 96,
-                          height: 3,
-                          child: LinearProgressIndicator(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           if (widget.editing) ...[
             // 右上角：定住开关（定住 = 不自动随机翻转；单面磁贴无翻转可定）
             if (spec.name != null)
@@ -470,30 +485,45 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
                 ),
               ),
             ),
-            // 四角拖拽柄：外拖逐级放大、内拖逐级缩小（不跳级）
-            for (final corner in _Corner.values)
+            // 隐形换档手柄：四个点（角）+ 左/右/下三个边——外拖升档、
+            // 内拖降档，三档互转不跳级；全部无可见标记。
+            Positioned(
+                left: 0, top: 0, bottom: 0, width: 22,
+                child: _ResizeHandle(grip: _Grip.leftEdge,
+                    onStartSize: widget.size,
+                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
+            Positioned(
+                right: 0, top: 0, bottom: 0, width: 22,
+                child: _ResizeHandle(grip: _Grip.rightEdge,
+                    onStartSize: widget.size,
+                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
+            Positioned(
+                left: 0, right: 0, bottom: 0, height: 22,
+                child: _ResizeHandle(grip: _Grip.bottomEdge,
+                    onStartSize: widget.size,
+                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
+            for (final corner in _Grip.values.where((g) => g.isCorner))
               Positioned(
-                left: corner == _Corner.topLeft ||
-                        corner == _Corner.bottomLeft
+                left: corner == _Grip.cornerTL || corner == _Grip.cornerBL
                     ? 0
                     : null,
-                right: corner == _Corner.topRight ||
-                        corner == _Corner.bottomRight
+                right: corner == _Grip.cornerTR || corner == _Grip.cornerBR
                     ? 0
                     : null,
-                top: corner == _Corner.topLeft ||
-                        corner == _Corner.topRight
+                top: corner == _Grip.cornerTL || corner == _Grip.cornerTR
                     ? 0
                     : null,
-                bottom: corner == _Corner.bottomLeft ||
-                        corner == _Corner.bottomRight
+                bottom: corner == _Grip.cornerBL || corner == _Grip.cornerBR
                     ? 0
                     : null,
-                child: _CornerHandle(
-                  corner: corner,
-                  onStartSize: widget.size,
-                  onStep: (next) =>
-                      widget.onPatch(spec.tileId, size: next),
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: _ResizeHandle(
+                      grip: corner,
+                      onStartSize: widget.size,
+                      onStep: (next) =>
+                          widget.onPatch(spec.tileId, size: next)),
                 ),
               ),
           ],
@@ -572,35 +602,57 @@ class _LiveTileState extends ConsumerState<_LiveTile> {
   }
 }
 
-enum _Corner { topLeft, topRight, bottomLeft, bottomRight }
+/// 隐形换档手柄的落点：四个点（角）+ 左/右/下三个边（顶边留给页面滚动）。
+enum _Grip {
+  cornerTL,
+  cornerTR,
+  cornerBL,
+  cornerBR,
+  leftEdge,
+  rightEdge,
+  bottomEdge;
 
-/// 角柄：累计外向拖距 → stepTileSize 逐级步进（每次事件至多 ±1 级）。
-class _CornerHandle extends StatefulWidget {
-  const _CornerHandle({required this.corner, required this.onStartSize, required this.onStep});
+  bool get isCorner =>
+      this == _Grip.cornerTL ||
+      this == _Grip.cornerTR ||
+      this == _Grip.cornerBL ||
+      this == _Grip.cornerBR;
+}
 
-  final _Corner corner;
+/// 隐形换档手柄：外向拖距累计 → stepTileSize 逐级步进（每次事件至多
+/// ±1 级，一次手势可连续走两级；两端夹取）——小 ↔ 长 ↔ 大互转。
+/// 全部无可见标记；角柄投影取双向外向分量，边柄只看边向外法向。
+class _ResizeHandle extends StatefulWidget {
+  const _ResizeHandle(
+      {required this.grip, required this.onStartSize, required this.onStep});
+
+  final _Grip grip;
   final TileSize onStartSize;
   final void Function(TileSize next) onStep;
 
   @override
-  State<_CornerHandle> createState() => _CornerHandleState();
+  State<_ResizeHandle> createState() => _ResizeHandleState();
 }
 
-class _CornerHandleState extends State<_CornerHandle> {
+class _ResizeHandleState extends State<_ResizeHandle> {
   late TileSize _current = widget.onStartSize;
   double _outward = 0;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onPanUpdate: (d) {
         final dx = d.delta.dx;
         final dy = d.delta.dy;
-        final outward = switch (widget.corner) {
-          _Corner.bottomRight => dx + dy,
-          _Corner.topLeft => -dx - dy,
-          _Corner.topRight => dx - dy,
-          _Corner.bottomLeft => -dx + dy,
+        final outward = switch (widget.grip) {
+          _Grip.cornerBR => dx + dy,
+          _Grip.cornerTL => -dx - dy,
+          _Grip.cornerTR => dx - dy,
+          _Grip.cornerBL => -dx + dy,
+          _Grip.rightEdge => dx,
+          _Grip.leftEdge => -dx,
+          _Grip.bottomEdge => dy,
         };
         _outward += outward > 0 ? outward : outward * 0.5; // 内缩灵敏度减半
         final next = stepTileSize(_current, widget.onStartSize, _outward);
@@ -613,15 +665,7 @@ class _CornerHandleState extends State<_CornerHandle> {
         _outward = 0;
         _current = widget.onStartSize; // 手势结束回起点（配置已是新尺寸）
       },
-      child: Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.45),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(Icons.open_with, size: 14, color: Colors.white),
-      ),
+      child: const SizedBox.expand(),
     );
   }
 }

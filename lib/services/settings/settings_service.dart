@@ -15,6 +15,7 @@ abstract final class SettingKeys {
   static const repeat = 'playback.repeat'; // off | all | one
   static const session = 'playback.session'; // 会话恢复快照
   static const accent = 'appearance.accent'; // WP 色板色值字符串
+  static const autoPlayStartup = 'playback.autoPlayStartup'; // 启动直接播放
 }
 
 class SettingsService {
