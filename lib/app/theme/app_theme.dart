@@ -3,7 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'design_tokens.dart';
+import '../../ui-base/theme/design_tokens.dart';
 
 /// 去掉 Android 的拉伸光晕与回弹：Zune 的滚动是干净的、立刻停住的。
 class ZuneScrollBehavior extends MaterialScrollBehavior {
@@ -26,8 +26,8 @@ class ZuneScrollBehavior extends MaterialScrollBehavior {
 /// IaColors.* 取色与生效主题态保持一致）。
 ThemeData buildIaTheme(
     {required Color accent, required IaBrightness brightness}) {
-  final p = IaPalette(accent: accent);
   final set = IaColors.paletteFor(brightness);
+  final p = IaPalette(accent: accent, set: set, brightness: brightness);
   final isDark = brightness == IaBrightness.dark;
   final schemeBrightness =
       isDark ? Brightness.dark : Brightness.light;

@@ -14,57 +14,85 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../adapters/covers/cover_fetch_adapter.dart';
-import '../adapters/engine/just_audio_engine_adapter.dart';
-import '../adapters/fingerprint/media_codec_chromaprint_adapter.dart';
-import '../adapters/lyrics/lrclib_adapter.dart';
-import '../adapters/metadata/metadata_reader_adapter.dart';
-import '../app/config/collect_config.dart';
-import '../data/database.dart';
-import '../data/models/model_store.dart';
-import '../domain/ports/cover_port.dart';
-import '../domain/ports/embedding_port.dart';
-import '../domain/ports/engine_port.dart';
-import '../domain/ports/fingerprint_port.dart';
-import '../domain/ports/lyrics_port.dart';
-import '../domain/ports/metadata_port.dart';
-import '../inference/litert_yamnet_adapter.dart';
-import '../plugins/default_plugins.dart';
-import '../plugins/plugin_registry.dart';
-import '../plugins/plugin_runtime.dart';
-import '../plugins/quickjs_plugin_runtime.dart';
-import '../services/acoustid/acoustid_client.dart';
-import '../services/capabilities/cover_plugin.dart';
-import '../services/capabilities/domain_plugins.dart';
-import '../services/capabilities/lrclib_plugin.dart';
-import '../services/capabilities/recognize_plugin.dart';
-import '../services/capabilities/yamnet_plugin.dart';
-import '../services/collect/collect_service.dart';
-import '../services/collect/source_plugins.dart';
-import '../services/covers/cover_chain.dart';
-import '../services/enrich/enrichment_service.dart';
-import '../services/enrich/query_nlp.dart';
-import '../services/log/log_file_writer.dart';
-import '../services/lyrics/lyrics_pipeline.dart';
-import '../services/playback/playback_service.dart';
-import '../services/scan/root_watcher.dart';
-import '../services/scan/scan_service.dart';
-import '../services/settings/settings_service.dart';
-import '../state/diagnostics.dart';
+import '../base/network/cover_fetch_adapter.dart';
+import '../base/audio/just_audio_engine_adapter.dart';
+import '../base/codec/media_codec_chromaprint_adapter.dart';
+import '../base/network/lrclib_adapter.dart';
+import '../base/codec/metadata_reader_adapter.dart';
+import 'config/collect_config.dart';
+import '../base/storage/database.dart';
+import '../base/storage/model_store.dart';
+import '../abstract/contracts/cover_port.dart';
+import '../abstract/contracts/embedding_port.dart';
+import '../abstract/contracts/engine_port.dart';
+import '../abstract/contracts/fingerprint_port.dart';
+import '../abstract/contracts/lyrics_port.dart';
+import '../abstract/contracts/metadata_port.dart';
+import '../base/ml/litert_yamnet_adapter.dart';
+import '../abstract/plugin_core/default_plugins.dart';
+import '../abstract/plugin_core/plugin_registry.dart';
+import '../abstract/plugin_core/plugin_runtime.dart';
+import '../base/js/quickjs_plugin_runtime.dart';
+import '../base/network/acoustid_client.dart';
+import '../service/capabilities/cover_plugin.dart';
+import '../service/capabilities/domain_plugins.dart';
+import '../service/capabilities/lrclib_plugin.dart';
+import '../service/capabilities/recognize_plugin.dart';
+import '../service/capabilities/yamnet_plugin.dart';
+import '../service/collect/collect_service.dart';
+import '../service/collect/source_plugins.dart';
+import '../abstract/media/cover_chain.dart';
+import '../service/enrich/enrichment_service.dart';
+import '../abstract/media/query_nlp.dart';
+import '../base/storage/log_file_writer.dart';
+import '../abstract/media/lyrics_pipeline.dart';
+import '../service/playback/playback_service.dart';
+import '../service/library/root_watcher.dart';
+import '../service/library/scan_service.dart';
+import '../abstract/repository/collect_repository.dart';
+import '../abstract/repository/library_repository.dart';
+import '../abstract/repository/model_repository.dart';
+import '../abstract/repository/playlist_repository.dart';
+import '../abstract/repository/vector_repository.dart';
+import '../abstract/settings/settings_service.dart';
+import '../ui-service/shared/diagnostics_state.dart';
 import 'config/acoustid_config.dart';
 import 'config/embedding_config.dart';
 
-/// state 层所需的 data 行类/状态枚举经此中继（state 禁 import data；
-/// 类型可见性走组合根单一通道）。
-export '../data/database.dart'
-    show CollectStatusCol, CollectTaskRow, HistoryItem, IaDatabase, ModelFileRow,
-         PlaylistDao, RepositoryRoot;
+/// 公共行类型经 abstract/repository 中继，上层禁止接触 IaDatabase 或 DAO。
+export '../abstract/repository/library_repository.dart'
+    show
+        CollectStatusCol,
+        CollectTaskRow,
+        HistoryItem,
+        LibraryRepository,
+        ModelFileRow,
+        RepositoryRoot;
+export '../abstract/repository/collect_repository.dart' show CollectRepository;
+export '../abstract/repository/model_repository.dart' show ModelRepository;
+export '../abstract/repository/playlist_repository.dart' show PlaylistRepository;
+export '../abstract/repository/vector_repository.dart' show VectorRepository;
 
 final dbProvider = Provider<IaDatabase>((ref) {
   final db = IaDatabase(openAppDatabase());
   ref.onDispose(db.close);
   return db;
 });
+
+final libraryRepoProvider =
+    Provider<LibraryRepository>((ref) => LibraryRepository(ref.watch(dbProvider)));
+
+final playlistRepoProvider = Provider<PlaylistRepository>(
+    (ref) => PlaylistRepository(ref.watch(dbProvider)));
+
+final vectorRepoProvider =
+    Provider<VectorRepository>((ref) => VectorRepository(ref.watch(dbProvider)));
+
+final collectRepoProvider =
+    Provider<CollectRepository>((ref) => CollectRepository(ref.watch(dbProvider)));
+
+final modelRepoProvider =
+    Provider<ModelRepository>((ref) => ModelRepository(ref.watch(dbProvider)));
 
 final metadataPortProvider =
     Provider<MetadataPort>((ref) => const MetadataReaderAdapter());
@@ -291,7 +319,7 @@ final modelStoreProvider = FutureProvider<ModelStore>((ref) async {
 /// 全部登记模型（存储页模型管理列表；就绪记账面实时流）。
 final modelFilesProvider =
     StreamProvider<List<ModelFileRow>>((ref) {
-  return ref.watch(dbProvider).modelDao.watchAll();
+  return ref.watch(modelRepoProvider).watchAll();
 });
 
 /// 当前生效的嵌入模型标识（向量池/向量行的 model 列口径）。

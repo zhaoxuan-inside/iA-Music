@@ -11,19 +11,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/app.dart';
 import 'package:ia_music/app/providers.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/domain/entities/playback.dart';
-import 'package:ia_music/domain/entities/playlist.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/state/collect_providers.dart';
-import 'package:ia_music/state/enrich_controller.dart';
-import 'package:ia_music/state/library_providers.dart';
-import 'package:ia_music/state/listen_providers.dart';
-import 'package:ia_music/state/media_providers.dart';
-import 'package:ia_music/state/playback_controller.dart';
-import 'package:ia_music/state/playlist_providers.dart';
-import 'package:ia_music/state/settings_controller.dart';
-import 'package:ia_music/state/tile_config.dart';
+import 'package:ia_music/base/storage/database.dart' show IaDatabase;
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/abstract/models/playback.dart';
+import 'package:ia_music/abstract/models/playlist.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/ui-service/collect/collect_state.dart';
+import 'package:ia_music/ui-service/enrich/enrich_state.dart';
+import 'package:ia_music/ui-service/library/library_state.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
+import 'package:ia_music/ui-service/shared/media_state.dart';
+import 'package:ia_music/ui-service/play/playback_state.dart';
+import 'package:ia_music/ui-service/playlists/playlist_state.dart';
+import 'package:ia_music/ui-service/settings/settings_state.dart';
+import 'package:ia_music/ui-service/shared/tile_config.dart';
 
 class _MutableSettings extends SettingsController {
   _MutableSettings(this.init);
@@ -129,7 +130,8 @@ void main() {
         )));
     expect(_resolvedTheme(tester).scaffoldBackgroundColor,
         const Color(0xFFFFFFFF), reason: '白天背景纯白');
-    expect(IaColors.mode, IaBrightness.light);
+    expect(_resolvedTheme(tester).extension<IaPalette>()?.brightness,
+        IaBrightness.light);
     final skip = tester.widget<Text>(find.text('跳过'));
     expect((skip.style?.color)!.computeLuminance(), lessThan(0.5),
         reason: '白天文字黑');

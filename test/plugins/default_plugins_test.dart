@@ -5,9 +5,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/plugins/default_plugins.dart';
-import 'package:ia_music/plugins/plugin_manifest.dart';
-import 'package:ia_music/plugins/plugin_registry.dart';
+import 'package:ia_music/abstract/plugin_core/default_plugins.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_manifest.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_registry.dart';
 
 void main() {
   late Directory dir;

@@ -9,23 +9,23 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/domain/errors.dart';
-import 'package:ia_music/domain/ports/fingerprint_port.dart';
-import 'package:ia_music/domain/ports/lyrics_port.dart';
-import 'package:ia_music/plugins/plugin_registry.dart';
-import 'package:ia_music/plugins/plugin_runtime.dart';
-import 'package:ia_music/services/acoustid/acoustid_client.dart';
-import 'package:ia_music/services/capabilities/built_in_plugin.dart';
-import 'package:ia_music/services/capabilities/cover_plugin.dart';
-import 'package:ia_music/services/capabilities/direct_source.dart';
-import 'package:ia_music/services/capabilities/domain_plugins.dart';
-import 'package:ia_music/services/capabilities/lrclib_plugin.dart';
-import 'package:ia_music/services/capabilities/recognize_plugin.dart';
-import 'package:ia_music/services/capabilities/yamnet_plugin.dart';
-import 'package:ia_music/services/collect/source_plugins.dart';
-import 'package:ia_music/services/enrich/enrichment_service.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/abstract/models/errors.dart';
+import 'package:ia_music/abstract/contracts/fingerprint_port.dart';
+import 'package:ia_music/abstract/contracts/lyrics_port.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_registry.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_runtime.dart';
+import 'package:ia_music/base/network/acoustid_client.dart';
+import 'package:ia_music/service/capabilities/built_in_plugin.dart';
+import 'package:ia_music/service/capabilities/cover_plugin.dart';
+import 'package:ia_music/service/capabilities/direct_source.dart';
+import 'package:ia_music/service/capabilities/domain_plugins.dart';
+import 'package:ia_music/service/capabilities/lrclib_plugin.dart';
+import 'package:ia_music/service/capabilities/recognize_plugin.dart';
+import 'package:ia_music/service/capabilities/yamnet_plugin.dart';
+import 'package:ia_music/service/collect/source_plugins.dart';
+import 'package:ia_music/service/enrich/enrichment_service.dart';
 
 Track _track(int id) => Track(
       id: id,

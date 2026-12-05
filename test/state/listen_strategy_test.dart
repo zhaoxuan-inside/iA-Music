@@ -10,8 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/app/providers.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/state/listen_providers.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
 
 void main() {
   late IaDatabase db;

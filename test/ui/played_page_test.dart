@@ -11,17 +11,17 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/data/daos/history_dao.dart';
-import 'package:ia_music/domain/entities/playback.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/state/library_providers.dart';
-import 'package:ia_music/state/listen_providers.dart';
-import 'package:ia_music/state/media_providers.dart';
-import 'package:ia_music/state/playback_controller.dart';
-import 'package:ia_music/state/tile_config.dart';
-import 'package:ia_music/ui/motion/wp_motion.dart';
-import 'package:ia_music/ui/played/played_page.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/base/storage/daos/history_dao.dart';
+import 'package:ia_music/abstract/models/playback.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/ui-service/library/library_state.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
+import 'package:ia_music/ui-service/shared/media_state.dart';
+import 'package:ia_music/ui-service/play/playback_state.dart';
+import 'package:ia_music/ui-service/shared/tile_config.dart';
+import 'package:ia_music/ui-base/motion/wp_motion.dart';
+import 'package:ia_music/ui-service/played/played_page.dart';
 
 Track _trackOf({required int id, required String title}) => Track(
       id: id,

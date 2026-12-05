@@ -7,9 +7,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/state/collect_providers.dart';
-import 'package:ia_music/ui/collect/link_extract_picker.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/ui-service/collect/collect_state.dart';
+import 'package:ia_music/ui-service/collect/link_extract_picker.dart';
 
 SourcePreview _pv(String url, {int count = 3}) => SourcePreview(
       source: 'bili',

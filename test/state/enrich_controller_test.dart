@@ -13,12 +13,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/app/providers.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/ports/embedding_port.dart';
-import 'package:ia_music/domain/ports/lyrics_port.dart';
-import 'package:ia_music/services/enrich/enrichment_service.dart';
-import 'package:ia_music/state/diagnostics.dart';
-import 'package:ia_music/state/enrich_controller.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/contracts/embedding_port.dart';
+import 'package:ia_music/abstract/contracts/lyrics_port.dart';
+import 'package:ia_music/service/enrich/enrichment_service.dart';
+import 'package:ia_music/ui-service/shared/diagnostics_state.dart';
+import 'package:ia_music/ui-service/enrich/enrich_state.dart';
 
 /// 捕获型诊断控制器：同步记录（真 record 有 async 间隙，测试断言会与
 /// unawaited 记录竞态；也避免在测试里触平台目录 IO）。

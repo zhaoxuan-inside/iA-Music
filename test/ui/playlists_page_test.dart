@@ -11,13 +11,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/providers.dart';
+import 'package:ia_music/base/storage/database.dart' show IaDatabase;
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/domain/entities/playlist.dart';
-import 'package:ia_music/state/playlist_providers.dart';
-import 'package:ia_music/state/tile_config.dart';
-import 'package:ia_music/ui/motion/wp_motion.dart';
-import 'package:ia_music/ui/playlists/playlists_page.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/abstract/models/playlist.dart';
+import 'package:ia_music/ui-service/playlists/playlist_state.dart';
+import 'package:ia_music/ui-service/shared/tile_config.dart';
+import 'package:ia_music/ui-base/motion/wp_motion.dart';
+import 'package:ia_music/ui-service/playlists/playlists_page.dart';
 
 Playlist _pl({int id = 1, String name = '夜航', String? coverPath}) => Playlist(
       id: id,

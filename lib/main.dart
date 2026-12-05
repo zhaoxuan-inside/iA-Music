@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'adapters/engine/audio_bootstrap.dart';
+import 'base/audio/audio_bootstrap.dart';
 import 'app/app.dart';
-import 'state/diagnostics.dart';
+import 'ui-service/shared/diagnostics_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

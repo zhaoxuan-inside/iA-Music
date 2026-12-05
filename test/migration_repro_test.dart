@@ -5,7 +5,7 @@ library;
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/data/database.dart';
+import 'package:ia_music/base/storage/database.dart';
 
 void main() {
   late IaDatabase db;

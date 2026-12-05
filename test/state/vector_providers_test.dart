@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/state/vector_providers.dart';
+import 'package:ia_music/ui-service/shared/vector_state.dart';
 
 void main() {
   test('余弦排序：同向 > 近似 > 正交 > 反向；排除自身；limit 截断', () {

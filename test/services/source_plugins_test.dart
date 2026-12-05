@@ -5,10 +5,10 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/plugins/plugin_manifest.dart';
-import 'package:ia_music/plugins/plugin_registry.dart';
-import 'package:ia_music/plugins/plugin_runtime.dart';
-import 'package:ia_music/services/collect/source_plugins.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_manifest.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_registry.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_runtime.dart';
+import 'package:ia_music/service/collect/source_plugins.dart';
 
 class _RecordingSession implements PluginSession {
   final List<String> searchKeywords = <String>[];

@@ -8,14 +8,14 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/domain/errors.dart';
-import 'package:ia_music/domain/ports/embedding_port.dart';
-import 'package:ia_music/domain/ports/fingerprint_port.dart';
-import 'package:ia_music/domain/ports/lyrics_port.dart';
-import 'package:ia_music/services/acoustid/acoustid_client.dart';
-import 'package:ia_music/services/enrich/enrichment_service.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/abstract/models/errors.dart';
+import 'package:ia_music/abstract/contracts/embedding_port.dart';
+import 'package:ia_music/abstract/contracts/fingerprint_port.dart';
+import 'package:ia_music/abstract/contracts/lyrics_port.dart';
+import 'package:ia_music/base/network/acoustid_client.dart';
+import 'package:ia_music/service/enrich/enrichment_service.dart';
 
 /// 按查询内容路由：含「坏」→ 抛网络错；含「投名状」→ 3 条同键高置信候选；
 /// 其余 → 无候选。

@@ -6,7 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
 
 void main() {
   setUp(() => IaColors.apply(IaBrightness.dark));

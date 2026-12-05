@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/services/enrich/title_normalizer.dart';
+import 'package:ia_music/abstract/media/title_normalizer.dart';
 
 void main() {
   group('normalizeTitle', () {

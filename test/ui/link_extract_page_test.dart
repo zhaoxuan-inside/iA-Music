@@ -7,9 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/state/collect_providers.dart';
-import 'package:ia_music/ui/collect/link_extract_page.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/ui-service/collect/collect_state.dart';
+import 'package:ia_music/ui-service/collect/link_extract_page.dart';
 
 class _StubApi extends CollectTasksApi {
   _StubApi(super.ref);

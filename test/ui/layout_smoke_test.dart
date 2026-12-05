@@ -7,21 +7,21 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/domain/entities/playback.dart';
-import 'package:ia_music/domain/entities/playlist.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/state/library_providers.dart';
-import 'package:ia_music/state/listen_providers.dart';
-import 'package:ia_music/state/media_providers.dart';
-import 'package:ia_music/state/playback_controller.dart';
-import 'package:ia_music/state/playlist_providers.dart';
-import 'package:ia_music/ui/detail/detail_page.dart';
-import 'package:ia_music/ui/library/songs_page.dart';
-import 'package:ia_music/ui/play/now_playing/now_playing_page.dart';
-import 'package:ia_music/ui/playing/playing_page.dart';
-import 'package:ia_music/ui/search/search_page.dart';
-import 'package:ia_music/ui/shared/ui_kit.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/abstract/models/playback.dart';
+import 'package:ia_music/abstract/models/playlist.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/ui-service/library/library_state.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
+import 'package:ia_music/ui-service/shared/media_state.dart';
+import 'package:ia_music/ui-service/play/playback_state.dart';
+import 'package:ia_music/ui-service/playlists/playlist_state.dart';
+import 'package:ia_music/ui-service/detail/detail_page.dart';
+import 'package:ia_music/ui-service/library/songs_page.dart';
+import 'package:ia_music/ui-service/play/now_playing/now_playing_page.dart';
+import 'package:ia_music/ui-service/playing/playing_page.dart';
+import 'package:ia_music/ui-service/search/search_page.dart';
+import 'package:ia_music/ui-base/ui_kit.dart';
 
 final _track = Track(
   id: 1,

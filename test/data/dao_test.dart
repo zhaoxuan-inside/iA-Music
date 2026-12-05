@@ -7,10 +7,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/entities/playlist.dart';
-import 'package:ia_music/domain/entities/track.dart' show EnrichStage;
-import 'package:ia_music/state/listen_providers.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/models/playlist.dart';
+import 'package:ia_music/abstract/models/track.dart' show EnrichStage;
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/playlist_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
 
 void main() {
   late IaDatabase db;
@@ -621,7 +624,8 @@ void main() {
               dim: v.length,
               vec: vecBytes(v));
 
-      final lib = ListenLibrary(db, db.playlistDao);
+      final lib = ListenLibrary(
+          LibraryRepository(db), PlaylistRepository(db), VectorRepository(db));
       // 1024 维向量（ListenLibrary 按 kEmbeddingDim 防御过滤，测试向量同维）：
       // 双分量定形 [a, b, 0...]——种子 [1,0]：同向 dot=0.9、反向 dot=-1。
       List<double> v2(double a, double b) =>

@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/plugins/plugin_manifest.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_manifest.dart';
 
 const _valid = '''
 /*!

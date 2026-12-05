@@ -6,12 +6,12 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/entities/playback.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/domain/ports/engine_port.dart';
-import 'package:ia_music/services/playback/playback_service.dart';
-import 'package:ia_music/services/settings/settings_service.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/models/playback.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/abstract/contracts/engine_port.dart';
+import 'package:ia_music/service/playback/playback_service.dart';
+import 'package:ia_music/abstract/settings/settings_service.dart';
 
 class FakeEngine implements EnginePort {
   final _events = StreamController<EngineEvent>.broadcast();

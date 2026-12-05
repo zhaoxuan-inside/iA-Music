@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/domain/entities/lyrics.dart';
+import 'package:ia_music/abstract/models/lyrics.dart';
 
 void main() {
   group('parseLrc', () {

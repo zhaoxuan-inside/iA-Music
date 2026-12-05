@@ -4,7 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/services/collect/download_guard.dart';
+import 'package:ia_music/service/collect/download_guard.dart';
 
 void main() {
   late Directory dir;

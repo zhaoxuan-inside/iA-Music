@@ -14,16 +14,19 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/ports/lyrics_port.dart';
-import 'package:ia_music/services/capabilities/cover_plugin.dart';
-import 'package:ia_music/services/capabilities/domain_plugins.dart';
-import 'package:ia_music/services/capabilities/lrclib_plugin.dart';
-import 'package:ia_music/services/capabilities/recognize_plugin.dart';
-import 'package:ia_music/services/capabilities/yamnet_plugin.dart';
-import 'package:ia_music/services/enrich/enrichment_service.dart';
-import 'package:ia_music/services/enrich/lyric_vector.dart';
-import 'package:ia_music/state/listen_providers.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/contracts/lyrics_port.dart';
+import 'package:ia_music/service/capabilities/cover_plugin.dart';
+import 'package:ia_music/service/capabilities/domain_plugins.dart';
+import 'package:ia_music/service/capabilities/lrclib_plugin.dart';
+import 'package:ia_music/service/capabilities/recognize_plugin.dart';
+import 'package:ia_music/service/capabilities/yamnet_plugin.dart';
+import 'package:ia_music/service/enrich/enrichment_service.dart';
+import 'package:ia_music/abstract/media/lyric_vector.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/playlist_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
+import 'package:ia_music/ui-service/listen/listen_state.dart';
 
 const _loveLrc = '''
 [00:12.00]想留在你的心里面
@@ -223,7 +226,8 @@ void main() {
           cacheDir: dir.path, capabilities: _alwaysHealthyCaps());
       await svc.lyricVectorPending();
 
-      final lib = ListenLibrary(db, db.playlistDao);
+      final lib = ListenLibrary(
+          LibraryRepository(db), PlaylistRepository(db), VectorRepository(db));
       final near = await lib.lyricsSimilarTo(idLove);
       expect(near.first.title, '雨歌', reason: '中文情爱词域最近');
       expect(near.map((t) => t.title), isNot(contains('情歌')),

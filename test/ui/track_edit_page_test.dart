@@ -12,12 +12,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/app/providers.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/app/theme/design_tokens.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/domain/entities/track.dart';
-import 'package:ia_music/state/media_providers.dart';
-import 'package:ia_music/ui/library/track_edit_page.dart';
-import 'package:ia_music/ui/shared/ui_kit.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/ui-service/shared/media_state.dart';
+import 'package:ia_music/ui-service/library/track_edit_page.dart';
+import 'package:ia_music/ui-base/ui_kit.dart';
 
 Track _track({String title = '晴天', bool needsMeta = false}) => Track(
       id: 1,

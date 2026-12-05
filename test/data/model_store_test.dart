@@ -8,8 +8,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/data/database.dart';
-import 'package:ia_music/data/models/model_store.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/base/storage/model_store.dart';
 
 void main() {
   late IaDatabase db;
