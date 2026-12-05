@@ -27,6 +27,11 @@ const List<String> defaultPluginAssets = [
 /// 设置键：用户卸载过的默认插件 id（JSON 数组）。
 const String defaultUninstalledKey = 'plugins.default.uninstalled';
 
+/// Jamendo 预置 client_id（developer.jamendo.com 免费注册的应用凭据）——
+/// 安装时种入插件 KV（`client_id`），用户已在插件页登录配置的**不覆盖**。
+const String jamendoPresetClientId = 'acfcc6ad4e9452a659fd3375445db161';
+const String jamendoPluginId = 'app.iamusic.jamendo';
+
 /// 确保默认插件就位（幂等；失败单插件隔离——一个坏资产不拖垮其余）。
 ///
 /// [uninstalledIds] 为墓碑（用户卸载过的默认插件 id，跳过不回装）。
@@ -46,6 +51,11 @@ Future<List<String>> ensureDefaultPlugins(
           compareVersions(manifest.version, existing.manifest.version) > 0) {
         await registry.installFromSource(source);
         changed.add(manifest.id);
+      }
+      // Jamendo：预置 client_id（KV 为空才种——用户自配优先）
+      if (manifest.id == jamendoPluginId &&
+          (registry.kvGetSync(manifest.id, 'client_id') ?? '').isEmpty) {
+        registry.kvSetSync(manifest.id, 'client_id', jamendoPresetClientId);
       }
     } on Object {
       // 单个默认资产缺失/损坏不阻断启动；其余插件照常安装

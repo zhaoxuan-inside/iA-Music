@@ -67,6 +67,11 @@ class BuiltInPlugin {
     return _healthOk;
   }
 
+  /// 清除健康缓存（手动重试时立即重测）。
+  void resetHealth() {
+    _healthAt = null;
+  }
+
   /// 服务门：自检未通过 → 快速失败不提供服务（[PluginGateException]）。
   Future<void> gate() async {
     if (await health()) {

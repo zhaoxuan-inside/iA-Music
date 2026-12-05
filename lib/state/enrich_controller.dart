@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +16,7 @@ import 'process_failures.dart';
 class EnrichState {
   const EnrichState({
     this.running = false,
+    this.paused = false,
     this.done = 0,
     this.total = 0,
     this.currentTitle = '',
@@ -23,6 +25,7 @@ class EnrichState {
   });
 
   final bool running;
+  final bool paused;
   final int done;
   final int total;
   final String currentTitle;
@@ -36,6 +39,7 @@ class EnrichState {
 
   EnrichState copyWith({
     bool? running,
+    bool? paused,
     int? done,
     int? total,
     String? currentTitle,
@@ -44,6 +48,7 @@ class EnrichState {
   }) =>
       EnrichState(
         running: running ?? this.running,
+        paused: paused ?? this.paused,
         done: done ?? this.done,
         total: total ?? this.total,
         currentTitle: currentTitle ?? this.currentTitle,
@@ -53,6 +58,18 @@ class EnrichState {
 }
 
 class EnrichController extends Notifier<EnrichState> {
+  bool _paused = false;
+
+  /// 暂停补全轮次（当前单首完成后退出循环）。
+  void pause() {
+    _paused = true;
+    if (state.running) {
+      state = state.copyWith(running: false, paused: true);
+    } else {
+      state = state.copyWith(paused: true);
+    }
+  }
+
   @override
   EnrichState build() {
     // keepAlive：本 provider 唯一的监听者是「歌曲处理」页——离开页面
@@ -83,12 +100,12 @@ class EnrichController extends Notifier<EnrichState> {
       return;
     }
     final svc = await ref.read(enrichmentServiceProvider.future);
-    if (svc.embeddingPort == null) {
-      return;
-    }
-    final vectors = await db.vectorDao.countWithoutVector(
-        model: await ref.read(activeModelIdProvider.future));
-    if (vectors == 0) {
+    final hasVectors = svc.embeddingPort != null &&
+        await db.vectorDao.countWithoutVector(
+                model: await ref.read(activeModelIdProvider.future)) >
+            0;
+    final hasLyricVectors = await db.vectorDao.countWithoutLyricVector() > 0;
+    if (!hasVectors && !hasLyricVectors) {
       return;
     }
     await runOnce();
@@ -105,8 +122,10 @@ class EnrichController extends Notifier<EnrichState> {
     if (state.running) {
       return;
     }
+    _paused = false;
     state = state.copyWith(
         running: true,
+        paused: false,
         done: 0,
         total: 0,
         currentTitle: '',
@@ -118,6 +137,9 @@ class EnrichController extends Notifier<EnrichState> {
       final library = db.libraryDao;
       if (reset) {
         await library.resetForRetry();
+        svc.capabilities.yamnet
+          ..disabled = false
+          ..resetHealth();
       }
 
       // ── 阶段任务开池（各自独立记账）──
@@ -139,25 +161,41 @@ class EnrichController extends Notifier<EnrichState> {
       var modelReady = !hasPort; // 无端口即无需前置解析
       final stalls = <String>[];
 
+      // 池账记账（防重扫漂移出负数）：midTotal/vTotal/lyricTotal 是开池
+      // 快照，跑批中途扫描会往池里加新行（曾把「已推进」打成 -1135/76
+      // 的负数）。改用累计处理数 + 各池实时余量口径：done = 累计处理，
+      // total = 累计处理 + 池余——池只增不减时两者单调，重扫加池时
+      // total 跟随变大，差值永不出负。
+      var metaDone = 0;
+      var metaRemain = midTotal;
+      var vRemain = vTotal;
+
       // 词向量池（宿主侧纯计算，无模型依赖）：有歌词 ∩ 无词向量 ∩ 失败<3
       final lyricTotal = await db.vectorDao.countWithoutLyricVector();
+      var lyricRemain = lyricTotal;
       var lyricActive = lyricTotal > 0;
 
       // 每轮：元数据一批 → 封面一批 → 向量一批 → 词向量一批；全部收摊或
       // 200 轮封顶（每阶段最多 200 批 × 20 = 4000 首，单轮处理量与旧口径
       // 同级）。
       for (var round = 0;
-          round < 200 && (metaActive || coverActive || vectorActive || lyricActive);
+          !_paused &&
+              round < 200 &&
+              (metaActive || coverActive || vectorActive || lyricActive);
           round++) {
         // ── 元数据批：一首歌一条链（指纹 → 文字回退），产物覆盖五阶段
         if (metaActive) {
           final remainBefore = await library.countNeedsEnrichment();
+          // 本批进度基准 = 累计处理 + 当前池余（快照口径在重扫加池时会把
+          // done/total 差值打成负数，见上记账注释）。
+          state = state.copyWith(total: metaDone + remainBefore);
           final (ok, processed) = await svc.enrichPending(
             limit: 20,
-            // 逐曲推进：批前基线（DB 权威）+ 本轮完成数；批后以 remain 校准。
+            // 逐曲推进：累计处理数 + 本批完成数；批后以池余校准。
             // 元数据五阶段共用一条识别链——同一首歌喂给全部五个阶段。
             onProgress: (title, batchDone, _) => state = state.copyWith(
                 currentTitle: title,
+                done: metaDone + batchDone,
                 stageCurrent: {
                   ...state.stageCurrent,
                   '歌名': title,
@@ -165,8 +203,7 @@ class EnrichController extends Notifier<EnrichState> {
                   '歌手': title,
                   '专辑': title,
                   '音轨': title,
-                },
-                done: midTotal - remainBefore + batchDone),
+                }),
             onError: (title, e, stages) {
               unawaited(ref
                   .read(diagnosticsProvider.notifier)
@@ -179,9 +216,12 @@ class EnrichController extends Notifier<EnrichState> {
                 ref.read(diagnosticsProvider.notifier).record(source, e)),
           );
           adopted += ok;
+          metaDone += processed;
           final remain = await library.countNeedsEnrichment();
+          metaRemain = remain;
           state = state.copyWith(
-              done: midTotal - remain,
+              done: metaDone,
+              total: math.max(metaDone + remain, state.total),
               stageCurrent: _without(state.stageCurrent,
                   remain == 0 ? _metaStages : const <String>[]));
           if (processed == 0) {
@@ -191,7 +231,7 @@ class EnrichController extends Notifier<EnrichState> {
             state = state.copyWith(
                 stageCurrent: _without(state.stageCurrent, _metaStages));
             stalls.add(
-                '元数据中断：连续失败（网络不可用或文件不可读？）已推进 ${midTotal - remain}/$midTotal');
+                '元数据中断：连续失败（网络不可用或文件不可读？）池内仍剩 $remain 首待补全');
           } else if (remain == 0) {
             metaActive = false;
           }
@@ -234,7 +274,7 @@ class EnrichController extends Notifier<EnrichState> {
             modelId: mid,
             onProgress: (title, _, _) => state = state.copyWith(
                 currentTitle: title,
-                stageCurrent: {...state.stageCurrent, '向量': title}),
+                stageCurrent: {...state.stageCurrent, '歌曲表征': title}),
             onError: (title, e, stages) {
               unawaited(ref
                   .read(diagnosticsProvider.notifier)
@@ -248,34 +288,39 @@ class EnrichController extends Notifier<EnrichState> {
           );
           embedded += vOk;
           final after = await db.vectorDao.countWithoutVector(model: mid);
+          vRemain = after; // 池余实时账（汇总分母用，防重扫加池失真）
           if (vProcessed == 0 || after >= before || after == 0) {
             vectorActive = false;
             state = state.copyWith(
-                stageCurrent: _without(state.stageCurrent, const ['向量']));
+                stageCurrent: _without(state.stageCurrent, const ['歌曲表征']));
             if (vProcessed == 0 && before > 0) {
+              vRemain = after;
               stalls.add(
-                  '向量中断：嵌入端口不可用或连续失败，已算 ${vTotal - after}/$vTotal');
+                  '向量中断：嵌入端口不可用或连续失败，池内仍剩 $after 首未算');
             }
           }
         }
         // ── 词向量批：宿主侧纯计算（无模型/无网络），有词的曲目补词域
         // 向量——歌词相似电台的数据面。
         if (lyricActive) {
-          final before = lyricTotal;
+          final before = await db.vectorDao.countWithoutLyricVector();
           final (lOk, lProcessed) = await svc.lyricVectorPending(
             limit: 20,
             onProgress: (title, _, _) => state = state.copyWith(
                 currentTitle: title,
-                stageCurrent: {...state.stageCurrent, '词向量': title}),
+                stageCurrent: {...state.stageCurrent, '歌词表征': title}),
             onSoftError: (source, e) => unawaited(
                 ref.read(diagnosticsProvider.notifier).record(source, e)),
           );
           lyricEmbedded += lOk;
           final after = await db.vectorDao.countWithoutLyricVector();
+          lyricRemain = after;
           if (lProcessed == 0 || after >= before || after == 0) {
             lyricActive = false;
+            state = state.copyWith(
+                stageCurrent: _without(state.stageCurrent, const ['歌词表征']));
             if (lProcessed == 0 && before > 0) {
-              stalls.add('词向量中断：连续失败（歌词文件缺失或不可读？）已算 ${before - after}/$before');
+              stalls.add('词向量中断：连续失败（歌词文件缺失或不可读？）池内仍剩 $after 首未算');
             }
           }
         }
@@ -293,9 +338,15 @@ class EnrichController extends Notifier<EnrichState> {
       }
 
       // ── 汇总：全部收摊——无中断原因 = 完成；有 = 诚实中断（列明停了哪些阶段）
+      // 分母取「开池快照 ∨ 累计处理+池余」较大者：池静态时维持原口径，
+      // 跑批中途重扫加池也不失真（快照只会偏小）。
+      final metaPool = math.max(midTotal, adopted + metaRemain);
+      final vPool = math.max(vTotal, embedded + vRemain);
+      final lyricPool =
+          math.max(lyricTotal, lyricEmbedded + lyricRemain);
       final summary = stalls.isEmpty
-          ? '补全完成 · 采纳 $adopted / $midTotal · 封面 $covered · '
-              '向量 $embedded/$vTotal · 词向量 $lyricEmbedded/$lyricTotal'
+          ? '补全完成 · 采纳 $adopted / $metaPool · 封面 $covered · '
+              '向量 $embedded/$vPool · 词向量 $lyricEmbedded/$lyricPool'
           : '补全中断 · ${stalls.join(' · ')}';
       state = state.copyWith(
           running: false,
@@ -306,8 +357,8 @@ class EnrichController extends Notifier<EnrichState> {
       unawaited(ref.read(diagnosticsProvider.notifier).record(
           stalls.isEmpty ? '补全' : '补全中断',
           stalls.isEmpty
-              ? '完成 · 采纳 $adopted / $midTotal · 封面 $covered · '
-                  '向量 $embedded / $vTotal · 词向量 $lyricEmbedded / $lyricTotal'
+              ? '完成 · 采纳 $adopted / $metaPool · 封面 $covered · '
+                  '向量 $embedded / $vPool · 词向量 $lyricEmbedded / $lyricPool'
               : stalls.join(' · ')));
     } on Object catch (e, st) {
       state = state.copyWith(

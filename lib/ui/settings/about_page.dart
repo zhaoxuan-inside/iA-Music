@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/config/app_info.dart';
@@ -17,6 +16,7 @@ import '../../app/theme/design_tokens.dart';
 import '../../state/diagnostics.dart';
 import '../../state/settings_controller.dart';
 import '../shared/ui_kit.dart';
+import 'log_page.dart';
 
 /// 关于子页。
 class AboutSubPage extends ConsumerWidget {
@@ -158,75 +158,60 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// 诊断日志区块（关于页 · 全系统错误日志唯一归口）：条数 + 复制/清除
-/// （不展示日志详情——详情随「复制」带走；**点击整块即复制**）。
-/// 有未清除错误时边框转红提示。错误恒入册（无开关）。
+/// 诊断日志区块（关于页 · 全系统错误与插件日志唯一入口）：
+/// 开关控制单个 100MB 循环文件持久化；点击整行进入二级日志页查看、
+/// 单条/批量删除、一键导出与一键复制（不再放置复制/清理按钮）。
 class _LogBlock extends ConsumerWidget {
   const _LogBlock();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final trace = ref.watch(traceLogProvider);
+    final persist = ref.watch(logPersistProvider);
     final hasError = ref.watch(diagnosticsProvider) != null;
     final p = Theme.of(context).extension<IaPalette>()!;
 
-    Future<void> copy() async {
-      final text = ref.read(traceLogProvider.notifier).copyText();
-      await Clipboard.setData(ClipboardData(text: text));
-      if (context.mounted) {
-        showWpToast(context, title: '日志', message: '已复制全部错误日志');
-      }
-    }
-
     return InkWell(
-      onTap: () => unawaited(copy()),
+      onTap: () => Navigator.of(context)
+          .push(zuneRoute<void>(builder: (_) => const LogPage())),
       child: Container(
-        padding: const EdgeInsets.all(IaSpacing.m),
+        padding: const EdgeInsets.symmetric(
+            horizontal: IaSpacing.m, vertical: IaSpacing.l),
         decoration: BoxDecoration(
           border: Border.all(
               color: hasError
                   ? IaColors.error.withValues(alpha: 0.5)
                   : p.accent.withValues(alpha: 0.5)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('日志',
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('日志',
                       style: TextStyle(
                           fontSize: IaType.list, color: IaColors.textHi)),
-                ),
-                Text('${trace.entries.length} 条错误日志 · 点击复制',
+                  const SizedBox(height: IaSpacing.xs),
+                  Text(
+                    '${trace.entries.length} 条记录 · '
+                    '${persist ? '单文件 100MB 循环落盘' : '仅内存记录'}',
                     style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         color: trace.entries.isEmpty
                             ? IaColors.textLow
-                            : p.accent)),
-              ],
+                            : p.accent),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: IaSpacing.s),
-            Row(
-              children: [
-                const Spacer(),
-                TextButton(
-                  onPressed: trace.entries.isEmpty
-                      ? null
-                      : () => unawaited(copy()),
-                  child: Text('复制',
-                      style: TextStyle(fontSize: 13.5, color: p.accent)),
-                ),
-                TextButton(
-                  onPressed: trace.entries.isEmpty
-                      ? null
-                      : () =>
-                          ref.read(traceLogProvider.notifier).clear(),
-                  child: Text('清除',
-                      style: TextStyle(fontSize: 13.5, color: IaColors.textLow)),
-                ),
-              ],
+            WpSwitch(
+              value: persist,
+              onChanged: (v) => unawaited(
+                  ref.read(logPersistProvider.notifier).setEnabled(v)),
             ),
+            const SizedBox(width: IaSpacing.s),
+            Icon(Icons.chevron_right, size: 16, color: IaColors.textLow),
           ],
         ),
       ),

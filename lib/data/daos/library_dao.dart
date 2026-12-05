@@ -282,14 +282,17 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
 
   // ── 删除面（曲库内移除一首；文件删除由调用方处理） ────────────────────
 
-  /// 彻底移除一首曲目：FTS / 歌单条目 / 播放历史 / 歌词元数据 / 主行。
-  /// 外键已开启（beforeOpen PRAGMA），先清引用行再删主行。
+  /// 彻底移除一首曲目：FTS / 歌单条目（含喜欢）/ 播放历史 / 歌词元数据 /
+  /// 嵌入向量（音频+歌词）/ 主行。
+  /// 外键已开启（beforeOpen PRAGMA），先清引用行再删主行——向量表 v12 起
+  /// 独立成表，漏清会让主行删除炸 FK。
   Future<void> purgeTrack(int id) {
     return transaction(() async {
       await _deleteFts(id);
       await (delete(playlistTracks)..where((pt) => pt.trackId.equals(id))).go();
       await (delete(playHistory)..where((h) => h.trackId.equals(id))).go();
       await (delete(lyricsMeta)..where((m) => m.trackId.equals(id))).go();
+      await (delete(trackVectors)..where((v) => v.trackId.equals(id))).go();
       await (delete(tracks)..where((t) => t.id.equals(id))).go();
     });
   }
@@ -489,6 +492,11 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
                AND (track_no IS NULL OR track_no <= 0))
         ))
       )''');
+    // 向量独立重试：仅清 vector_attempts，不连带重置已完成的元数据。
+    await customStatement(
+      'UPDATE tracks SET vector_attempts = 0 '
+      'WHERE missing_at IS NULL AND vector_attempts >= 3',
+    );
     notifyUpdates({TableUpdate.onTable(tracks)});
   }
 
@@ -574,10 +582,10 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
     final trackTotal = tracks.id.count(
         filter: alive &
             (tracks.trackMatchedAt.isNotNull() | tracks.needsMeta.equals(true)));
-    // 向量：done=已有当前模型向量（join 行 vectorAt 非空）；failed=有向量
-    // 失败记账且尚无向量；total=已算 + 待算池（存活 ∩ 无向量 ∩ 向量失败
-    // <3——与执行口径同源，vector_attempts 独立分账不欠元数据的债），
-    // 进度可走满；耗尽缺口由控制器汇总诚实列出。
+    // 歌曲表征（音频向量，kind='audio'）：done=已有当前模型向量（join 行
+    // vectorAt 非空）；failed=有向量失败记账且尚无向量；total=已算 + 待算池
+    // （存活 ∩ 无向量 ∩ 向量失败 <3——与执行口径同源，vector_attempts 独立
+    // 分账不欠元数据的债），进度可走满；耗尽缺口由控制器汇总诚实列出。
     final vectorDone =
         tracks.id.count(filter: alive & trackVectors.vectorAt.isNotNull());
     final vectorFailed = tracks.id.count(
@@ -588,15 +596,34 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         filter: alive &
             (trackVectors.vectorAt.isNotNull() |
                 tracks.vectorAttempts.isSmallerThanValue(3)));
+    // 歌词表征（词域向量，kind='lyrics'）：同一套口径，按别名 join 分账——
+    // 原「向量」磁贴拆分为 歌词表征 / 歌曲表征 两枚（数据面各自独立）。
+    final lyrVec = alias(trackVectors, 'lyrvec');
+    final lyrDone =
+        tracks.id.count(filter: alive & lyrVec.vectorAt.isNotNull());
+    final lyrFailed = tracks.id.count(
+        filter: alive &
+            lyrVec.trackId.isNull() &
+            tracks.vectorAttempts.isBiggerOrEqualValue(1));
+    final lyrTotal = tracks.id.count(
+        filter: alive &
+            (lyrVec.vectorAt.isNotNull() |
+                tracks.vectorAttempts.isSmallerThanValue(3)));
     final q = selectOnly(tracks)
       ..join([
         leftOuterJoin(lyricsMeta, lyricsMeta.trackId.equalsExp(tracks.id)),
-        // 按 (track_id, model) 过滤的 1:1 join——无当前模型向量的行
-        // trackVectors.trackId 为 null，即「未算」。
+        // 按 (track_id, model, kind) 过滤的 1:1 join——无对应向量行的
+        // join 列为 null，即「未算」。
         leftOuterJoin(
             trackVectors,
             trackVectors.trackId.equalsExp(tracks.id) &
-                trackVectors.model.equals(activeVecModel)),
+                trackVectors.model.equals(activeVecModel) &
+                trackVectors.kind.equals('audio')),
+        leftOuterJoin(
+            lyrVec,
+            lyrVec.trackId.equalsExp(tracks.id) &
+                lyrVec.model.equals(kLyricVectorModel) &
+                lyrVec.kind.equals('lyrics')),
       ])
       ..addColumns([
         titleDone, titleFailed, titleTotal,
@@ -606,6 +633,7 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
         albumDone, albumFailed, albumTotal,
         trackDone, trackFailed, trackTotal,
         vectorDone, vectorFailed, vectorTotal,
+        lyrDone, lyrFailed, lyrTotal,
       ]);
     return q.watch().map((rows) {
       final r = rows.isEmpty ? null : rows.first;
@@ -622,7 +650,9 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
             read(albumTotal)),
         EnrichStage('音轨', read(trackDone), read(trackFailed),
             read(trackTotal)),
-        EnrichStage('向量', read(vectorDone), read(vectorFailed),
+        EnrichStage('歌词表征', read(lyrDone), read(lyrFailed),
+            read(lyrTotal)),
+        EnrichStage('歌曲表征', read(vectorDone), read(vectorFailed),
             read(vectorTotal)),
       ];
     });

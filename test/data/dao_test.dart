@@ -329,12 +329,25 @@ void main() {
       await db.historyDao.record(t.id, completed: true);
       await db.lyricsDao
           .upsert(t.id, LyricsMetaCompanion.insert(kind: Value('none')));
+      // 音频+歌词双向量：向量表独立成表（v12），漏清会炸主行 FK
+      await db.vectorDao.upsertVector(
+          trackId: t.id,
+          model: kEmbeddingModel,
+          dim: 4,
+          vec: Uint8List.fromList(List.filled(16, 0)));
+      await db.vectorDao.upsertVector(
+          trackId: t.id,
+          model: 'lyr-hashing-256-v1',
+          dim: 4,
+          vec: Uint8List.fromList(List.filled(16, 0)),
+          kind: 'lyrics');
 
       await dao.purgeTrack(t.id);
 
       expect(await dao.availableTracks(), isEmpty);
       expect(await dao.watchSearchResults('Px').first, isEmpty);
       expect(await db.historyDao.watchRecent().first, isEmpty);
+      expect(await db.vectorDao.vectorOf(t.id), isNull);
       final pls = await db.playlistDao.watchPlaylists().first;
       expect(pls.where((p) => p.id == plId).single.trackCount, 0);
     });
@@ -541,7 +554,7 @@ void main() {
       expect(await dao.countWithoutVector(model: 'm-other'), 2);
     });
 
-    test('watchEnrichStages 向量行：done/failed/total', () async {
+    test('watchEnrichStages 表征行（歌曲/歌词）：done/failed/total 拆分', () async {
       final dao = db.libraryDao;
       await dao.upsertScannedBatch([
         upsert(rootId, 's1.mp3', title: 'S1'),
@@ -560,13 +573,33 @@ void main() {
       Future<EnrichStage> row(String label) async =>
           (await dao.watchEnrichStages().first)
               .firstWhere((s) => s.label == label);
-      var v = await row('向量');
+      // 歌曲表征（音频向量，kind='audio'）
+      var v = await row('歌曲表征');
       expect((v.done, v.failed, v.total), (1, 0, 2),
-          reason: '向量行独立于元数据结论——全集存活曲目都要算');
+          reason: '表征行独立于元数据结论——全集存活曲目都要算');
 
       await db.vectorDao.bumpVectorAttempts(s2.id);
-      v = await row('向量');
+      v = await row('歌曲表征');
       expect((v.done, v.failed, v.total), (1, 1, 2));
+
+      // 歌词表征（词域向量，kind='lyrics'）：同口径独立分账
+      await db.vectorDao.upsertVector(
+          trackId: s1.id,
+          model: kLyricVectorModel,
+          dim: 2,
+          vec: vecBytes([0, 1]),
+          kind: 'lyrics');
+      final lv = await row('歌词表征');
+      expect((lv.done, lv.failed, lv.total), (1, 1, 2),
+          reason: '词向量按 kind 独立 join 分账');
+
+      // × 删除 = 内容级清空（歌曲表征按模型清；歌词表征全清）
+      await db.vectorDao.clearVectors(kind: 'audio', model: kEmbeddingModel);
+      expect(await row('歌曲表征'), predicate<EnrichStage>((s) => s.done == 0),
+          reason: '音频向量已清空');
+      await db.vectorDao.clearVectors(kind: 'lyrics');
+      expect(await row('歌词表征'), predicate<EnrichStage>((s) => s.done == 0),
+          reason: '词向量已清空');
     });
 
     test('similarTo 端到端：余弦降序 + 缺失行过滤 + 种子无向量空表', () async {

@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>全局磁贴 · 重构预览（水面磁贴 · 自由缩放 · 换位 · 详情）</title>
+<style>
+  :root{
+    --bg:#0b0b0b; --panel:#161616; --hairline:#2a2a2a;
+    --text-hi:#f2f2f2; --text-mid:#9a9a9a; --text-low:#6a6a6a;
+    --accent:#fa6800;
+    --spring:cubic-bezier(.22,1.18,.32,1); /* 轻微过冲的水面手感 */
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none;}
+  html,body{margin:0;background:#000;color:var(--text-hi);
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
+  #frame{max-width:390px;margin:0 auto;position:relative;
+    border-left:1px solid #1c1c1c;border-right:1px solid #1c1c1c;
+    min-height:100vh;background:var(--bg);}
+  header{padding:18px 16px 6px;}
+  header h1{font-size:20px;font-weight:300;margin:0 0 4px;}
+  header p{margin:0;font-size:12px;color:var(--text-mid);line-height:1.6}
+  .tabs{display:flex;gap:8px;padding:10px 16px 4px;}
+  .tab{padding:7px 14px;font-size:13px;color:var(--text-mid);border:1px solid var(--hairline);
+    border-radius:2px;cursor:pointer;background:transparent}
+  .tab.on{color:#fff;border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+  .legend{padding:6px 16px 2px;font-size:11.5px;color:var(--text-low)}
+  .legend b{color:var(--text-mid);font-weight:600}
+
+  /* ── 磁贴墙 ─────────────────────────────────────────────── */
+  #wallWrap{padding:10px 16px 40px;}
+  #wall{position:relative;width:100%;transition:height .5s var(--spring);}
+  .tile{position:absolute;border-radius:2px;overflow:hidden;cursor:pointer;
+    background:#222;color:#fff;
+    transition:left .42s var(--spring), top .42s var(--spring),
+               width .42s var(--spring), height .42s var(--spring),
+               transform .42s var(--spring), box-shadow .2s;
+    will-change:left,top,width,height;}
+  .tile.dragging{transition:none;box-shadow:0 10px 28px rgba(0,0,0,.55);z-index:30;cursor:grabbing}
+  .tile.settle{transition:left .5s var(--spring), top .5s var(--spring);
+    animation:settle .5s var(--spring);}
+  @keyframes settle{0%{transform:scale(1.035)}60%{transform:scale(.997)}100%{transform:scale(1)}}
+
+  /* 编辑态：整体轻微抖动（水面漂浮感）+ 手柄浮现 */
+  #wall.editing .tile{cursor:grab;animation:wob .56s ease-in-out infinite;}
+  #wall.editing .tile.dragging{animation:none;}
+  @keyframes wob{0%,100%{transform:rotate(-.55deg) scale(.975)}
+                 50%{transform:rotate(.55deg) scale(.975)}}
+
+  .fx{position:absolute;inset:0;}
+  .noanim .face{transition:none !important}
+  .face{position:absolute;inset:0;transition:opacity .45s ease, transform .45s ease;}
+  .face.data{opacity:0;pointer-events:none;transform:translateY(14%);}
+  .tile.show-data .face.data{opacity:1;transform:none;}
+  .tile.show-data .face.cover{opacity:0;transform:translateY(-14%);}
+  /* 小片翻转 / 大片上滑由同一条淡出+位移近似演示 */
+
+  /* 封面面：渐变底 + 主图形 + 右下角大号首字水印（插件页口径） */
+  .face.cover{transition:opacity .26s ease}
+  .kick-t{position:absolute;left:12px;top:10px;font-size:9.5px;letter-spacing:2px;
+    color:rgba(255,255,255,.75)}
+  .tname{position:absolute;left:12px;bottom:10px;font-size:22px;font-weight:300;
+    color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .tile.small .tname{font-size:14px}
+  .face.cover .glyph{position:absolute;left:14px;top:50%;transform:translateY(-50%);
+    font-size:34px;opacity:.92;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35));}
+  .face.cover .mark{position:absolute;right:6px;bottom:-10px;
+    font-size:74px;font-weight:700;line-height:1;opacity:.16;color:#fff;}
+  .tile.small .face.cover .mark{font-size:46px;bottom:-8px;right:2px}
+  .tile.large .face.cover .mark{font-size:110px;bottom:-16px;right:8px}
+
+  /* 数据面 */
+  .face.data{background:var(--panel);padding:10px 12px;}
+  .d-title{font-size:13px;font-weight:600;color:#eee;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;}
+  .d-sub{font-size:11.5px;color:var(--text-mid);margin-top:2px}
+  .d-row{display:flex;gap:8px;align-items:baseline;margin-top:6px}
+  .d-num{font-size:26px;font-weight:300;color:#fff}
+  .d-num.g{color:#7ccb4e}.d-num.r{color:#ff6b54}.d-num.n{color:#8b8b8b}
+  .d-cap{font-size:10.5px;color:var(--text-low)}
+  .ring{position:relative;width:52px;height:52px;flex:none}
+  .ring svg{transform:rotate(-90deg)}
+  .ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:13px;font-weight:600;color:#fff}
+  .tile.large .ring{width:74px;height:74px}.tile.large .ring b{font-size:16px}
+  .d-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  .d-tag{font-size:10px;color:#bbb;border:1px solid #3a3a3a;padding:1px 6px;border-radius:2px}
+  .d-bar{margin-top:8px;height:3px;background:#2c2c2c;position:relative;border-radius:2px;overflow:hidden}
+  .d-bar i{position:absolute;left:0;top:0;bottom:0;background:var(--accent)}
+  .d-kv{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-mid);margin-top:5px}
+  .d-kv b{color:#ddd;font-weight:600}
+
+  /* 手柄（编辑态）：不可见但热区保留——按你要求去掉提示符 */
+  .hnd{display:none;position:absolute;z-index:5;opacity:0;}
+  #wall.editing .hnd{display:block}
+
+  /* 编辑态右上角：×=删除磁贴（对应内容级删除） */
+  .del{display:none;position:absolute;right:4px;top:4px;width:30px;height:30px;
+    z-index:6;background:rgba(0,0,0,.45);color:#fff;border-radius:2px;
+    text-align:center;line-height:30px;font-size:17px;cursor:pointer;
+    transition:background .2s;}
+  .del:hover{background:rgba(220,40,40,.75)}
+  #wall.editing .del{display:block}
+
+  /* 轻提示（删除/删除语义反馈） */
+  #toast{position:absolute;left:50%;bottom:28px;transform:translate(-50%,80px);
+    background:#2b2b2b;color:#eee;font-size:13px;padding:9px 16px;border-radius:2px;
+    border:1px solid #3c3c3c;z-index:60;transition:transform .4s var(--spring),opacity .3s;
+    opacity:0;pointer-events:none}
+  #toast.on{transform:translate(-50%,0);opacity:1}
+  .hnd.tl{left:-9px;top:-9px}.hnd.tr{right:-9px;top:-9px}
+  .hnd.bl{left:-9px;bottom:-9px}.hnd.br{right:-9px;bottom:-9px}
+  .hnd.tV{top:-8px}.hnd.bV{bottom:-8px}
+  .hnd.lH{left:-8px}.hnd.rH{right:-8px}
+
+  /* 编辑提示条 */
+  #editbar{display:none;margin:8px 16px 0;padding:8px 12px;font-size:12px;
+    color:#ffd9be;background:#1f1408;border:1px solid #5a3a1c;border-radius:2px;}
+  #wall.editing ~ #editbar,#editbar.on{display:block}
+
+  /* 详情页（模拟）：底部滑入面板 */
+  #sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);
+    border-top:2px solid var(--accent);transform:translateY(105%);
+    transition:transform .45s var(--spring);z-index:50;max-height:72vh;overflow:auto;
+    padding:18px 18px 26px;box-shadow:0 -12px 40px rgba(0,0,0,.6)}
+  #sheet.on{transform:none}
+  #sheet h2{font-size:19px;font-weight:300;margin:0 0 2px;color:#fff}
+  #sheet .kick{font-size:10.5px;letter-spacing:2px;color:var(--accent);text-transform:uppercase}
+  #sheet .close{position:absolute;right:12px;top:12px;font-size:12px;color:var(--text-mid);
+    border:1px solid var(--hairline);padding:5px 10px;cursor:pointer;background:none}
+  #sheet p{font-size:13px;color:var(--text-mid);line-height:1.7;margin:8px 0}
+  #sheet .srow{display:flex;justify-content:space-between;border-bottom:1px solid var(--hairline);
+    padding:7px 0;font-size:13px}
+  #sheet .srow b{color:#eee;font-weight:600}
+  #sheet .srow span{color:var(--text-mid)}
+  #sheet .note{font-size:11px;color:var(--text-low);margin-top:10px}
+  .mask{position:absolute;inset:0;background:rgba(0,0,0,.4);z-index:40;opacity:0;
+    pointer-events:none;transition:opacity .3s}
+  .mask.on{opacity:1;pointer-events:auto}
+</style>
+</head>
+<body>
+<div id="frame">
+<header>
+  <h1>全局磁贴 · 重构预览</h1>
+  <p>三面墙同一套引擎：歌单 / 插件 / 歌曲处理（向量已拆分为 歌词表征 + 歌曲表征）。<br>
+     封面页统一为「插件页口径」：渐变底 + 主图形 + <b style="color:#ddd">右下角大号首字水印</b>。</p>
+</header>
+<div class="tabs" id="tabs"></div>
+<div class="legend"><b>常态</b>：点磁贴 = 进详情页（歌曲即播放页） · 数据面按周期换出展示　｜　<b>编辑</b>：长按磁贴 3 秒进入</div>
+<div id="editbar" class="on" style="display:none">编辑中 · 拖<b>角点</b>=横纵同改 · 拖<b>左右边</b>=改横 · 拖<b>上下边</b>=改纵 · <b>拖磁贴本体</b>=换位 · <b>点空白</b>=退出编辑</div>
+<div id="wallWrap"><div id="wall"></div></div>
+<div id="toast"></div>
+
+<div class="mask" id="mask"></div>
+<div id="sheet"><button class="close" onclick="closeSheet()">关闭</button>
+  <div class="kick" id="s-kick"></div><h2 id="s-title"></h2><div id="s-body"></div></div>
+</div>
+
+<script>
+/* ══════════════════ 数据（三面墙） ══════════════════ */
+const WALLS = {
+  playlists:{ title:'歌单', tiles:[
+    {id:'pl-jay',   t:'周杰伦精选', ch:'周', g:'♪', c1:'#6A00FF', c2:'#3a00a0', w:2,h:2,
+     covers:[{g:'♪',ch:'周'},{g:'♫',ch:'叶',c1:'#1BA1E2',c2:'#0a4a68'},{g:'★',ch:'七',c1:'#FA6800',c2:'#8a3a00'}],
+     data:{kind:'playlist', n:120, dur:'7小时', recent:'晴天 · 七里香'},
+     detail:{kick:'歌单', rows:[['曲目','120 首'],['时长','7 小时'],['来源','B 站合集'],['提取进度','98 / 120']]}},
+    {id:'pl-night', t:'深夜电台', ch:'深', g:'☾', c1:'#1BA1E2', c2:'#0a4a68', w:1,h:2,
+     covers:[{g:'☾',ch:'深'},{g:'☁',ch:'夜',c1:'#56006f',c2:'#1c0026'}],
+     data:{kind:'playlist', n:42, dur:'3小时'},
+     detail:{kick:'歌单', rows:[['曲目','42 首'],['时长','3 小时'],['循环','开启']]}},
+    {id:'pl-fav',   t:'我喜欢', ch:'我', g:'♥', c1:'#E3008C', c2:'#5e0039', w:1,h:1,
+     data:{kind:'playlist', n:36, dur:'2小时'},
+     detail:{kick:'歌单', rows:[['曲目','36 首'],['时长','2 小时']]}},
+    {id:'pl-run',   t:'跑步节奏', ch:'跑', g:'⚡', c1:'#60A917', c2:'#27450a', w:2,h:1,
+     covers:[{g:'⚡',ch:'跑'},{g:'◉',ch:'动',c1:'#00ABA9',c2:'#004d4c'}],
+     data:{kind:'playlist', n:64, dur:'4小时'},
+     detail:{kick:'歌单', rows:[['曲目','64 首'],['时长','4 小时'],['BPM','128']]}},
+    {id:'pl-city',  t:'城市漫游', ch:'城', g:'☰', c1:'#00ABA9', c2:'#004d4c', w:1,h:1,
+     data:{kind:'playlist', n:28, dur:'1小时'},
+     detail:{kick:'歌单', rows:[['曲目','28 首'],['时长','1 小时']]}},
+    {id:'pl-jazz',  t:'爵士夜', ch:'爵', g:'♬', c1:'#7E9C28', c2:'#3b4a12', w:1,h:1,
+     data:{kind:'playlist', n:19, dur:'1小时'},
+     detail:{kick:'歌单', rows:[['曲目','19 首'],['时长','1 小时']]}},
+  ]},
+  plugins:{ title:'插件', tiles:[
+    {id:'add', t:'添加插件', ch:'＋', g:'＋', c1:'#1b1b1b', c2:'#111', w:1,h:1, noDetail:true,
+     data:{kind:'plugin', name:'添加插件', ver:'—', caps:[], state:'扫描 · URL · 市场'}},
+    {id:'bili', t:'B 站音频源', ch:'b', g:'▶', c1:'#FB7299', c2:'#8f2350', w:2,h:1,
+     data:{kind:'plugin', name:'B 站音频源', ver:'1.0.1', caps:['音频源','歌词','指纹'], state:'已启用 · 已登录'},
+     detail:{kick:'插件', rows:[['版本','1.0.1'],['能力','音频源 · 歌词 · 指纹'],['登录','已登录'],['状态','启用']]},
+    },
+    {id:'yt', t:'YouTube', ch:'y', g:'▶', c1:'#E33', c2:'#701414', w:1,h:1,
+     data:{kind:'plugin', name:'YouTube', ver:'1.0.0', caps:['音频源','歌单导入'], state:'已启用 · 待登录'},
+     detail:{kick:'插件', rows:[['版本','1.0.0'],['能力','音频源 · 歌单导入'],['登录','待登录']]}},
+    {id:'audius', t:'Audius', ch:'a', g:'◈', c1:'#CC0FE0', c2:'#580560', w:1,h:1,
+     data:{kind:'plugin', name:'Audius', ver:'1.0.0', caps:['音频源'], state:'已启用 · 可用'},
+     detail:{kick:'插件', rows:[['版本','1.0.0'],['能力','音频源'],['状态','可用']]}},
+    {id:'ia', t:'Internet Archive', ch:'i', g:'▤', c1:'#565656', c2:'#242424', w:2,h:1,
+     data:{kind:'plugin', name:'Internet Archive', ver:'1.0.0', caps:['音频源'], state:'已启用 · 可用'},
+     detail:{kick:'插件', rows:[['版本','1.0.0'],['能力','音频源'],['状态','可用']]}},
+    {id:'lrclib', t:'LRCLIB 歌词', ch:'l', g:'✎', c1:'#008a00', c2:'#0b3a0b', w:1,h:1,
+     data:{kind:'plugin', name:'LRCLIB 歌词', ver:'1.0.0', caps:['歌词'], state:'已启用 · 可用'},
+     detail:{kick:'插件', rows:[['版本','1.0.0'],['能力','歌词'],['状态','可用']]}},
+    {id:'librivox', t:'LibriVox', ch:'v', g:'◉', c1:'#7E9C28', c2:'#3b4a12', w:1,h:1,
+     data:{kind:'plugin', name:'LibriVox', ver:'1.0.0', caps:['音频源'], state:'已停用'},
+     detail:{kick:'插件', rows:[['版本','1.0.0'],['状态','停用']]}},
+  ]},
+  process:{ title:'歌曲处理', taskFace:true, tiles:[
+    {id:'extract',  k:'TASK 01',t:'提取', ch:'提', g:'⤓', c1:'#FA6800', c2:'#8a3a00', w:2,h:1,
+     data:{kind:'stage', done:98, failed:6, wait:12, cur:'45分钟周杰伦音乐合集'},
+     detail:{kick:'提取 · 任务详情', rows:[['完成','98'],['失败','6'],['等待','12'],['运行中','45分钟周杰伦音乐合集']],
+       note:'长方形数据面：三态环形 + 数字 + 当前任务。点入详情看逐任务进度。'}},
+    {id:'title',  k:'TASK 02',t:'歌名', ch:'歌', g:'♫', c1:'#1BA1E2', c2:'#0a4a68', w:1,h:1,
+     data:{kind:'stage', done:210, failed:8, wait:40, cur:'稻香'},
+     detail:{kick:'识别链 · 歌名', rows:[['成功','210'],['失败','8'],['等待','40'],['当前','稻香']]}},
+    {id:'lyrics',  k:'TASK 03',t:'歌词', ch:'词', g:'✎', c1:'#AA00FF', c2:'#3f0060', w:1,h:1,
+     data:{kind:'stage', done:186, failed:12, wait:60, cur:'晴天'},
+     detail:{kick:'识别链 · 歌词', rows:[['成功','186'],['失败','12'],['等待','60'],['当前','晴天']]}},
+    {id:'cover',  k:'TASK 04',t:'封面', ch:'封', g:'◱', c1:'#00ABA9', c2:'#004d4c', w:1,h:1,
+     data:{kind:'stage', done:240, failed:3, wait:15, cur:'半岛铁盒'},
+     detail:{kick:'识别链 · 封面', rows:[['成功','240'],['失败','3'],['等待','15'],['当前','半岛铁盒']]}},
+    {id:'artist',  k:'TASK 05',t:'歌手', ch:'手', g:'☺', c1:'#F472D0', c2:'#5e1a4d', w:1,h:1,
+     data:{kind:'stage', done:205, failed:9, wait:44, cur:'稻香'},
+     detail:{kick:'识别链 · 歌手', rows:[['成功','205'],['失败','9'],['等待','44']]}},
+    {id:'album',  k:'TASK 06',t:'专辑', ch:'专', g:'◎', c1:'#6A00FF', c2:'#2e006e', w:1,h:1,
+     data:{kind:'stage', done:198, failed:14, wait:46, cur:'叶惠美'},
+     detail:{kick:'识别链 · 专辑', rows:[['成功','198'],['失败','14'],['等待','46']]}},
+    {id:'trackno',  k:'TASK 07',t:'音轨', ch:'音', g:'#', c1:'#60A917', c2:'#27450a', w:1,h:1,
+     data:{kind:'stage', done:188, failed:16, wait:54, cur:'叶惠美 · 3'},
+     detail:{kick:'识别链 · 音轨', rows:[['成功','188'],['失败','16'],['等待','54']]}},
+    {id:'lyrvec',  k:'TASK 08',t:'歌词表征', ch:'词', g:'∿', c1:'#B4009E', c2:'#470040', w:1,h:1,
+     data:{kind:'stage', done:170, failed:2, wait:24, cur:'七里香', sub:'lyr-hashing-256-v1 · 宿主纯计算'},
+     detail:{kick:'歌词表征 · 词域向量', rows:[['引擎','lyr-hashing-256-v1'],['推理','宿主 Dart 纯计算 · 无模型无网络'],['已算','170'],['待算','24']],
+       note:'由原「向量」磁贴拆分：歌词域 256 维词域哈希嵌入，喂歌词相似电台。'}},
+    {id:'audvec',  k:'TASK 09',t:'歌曲表征', ch:'曲', g:'∴', c1:'#647687', c2:'#2c3339', w:2,h:2,
+     data:{kind:'stage', done:64, failed:0, wait:136, cur:'白色风车', sub:'yamnet-1024-v1 · TFLite CPU',
+       model:true},
+     detail:{kick:'歌曲表征 · 声学向量', rows:[['引擎','yamnet-1024-v1'],['推理','TensorFlow Lite 2.17 · CPU 双线程'],['已算','64'],['待算','136']],
+       note:'由原「向量」磁贴拆分：YAMNet 1024 维声学画像，喂声音相似电台。此磁贴点入 = 表征详情，含模型配置（换模型 / 恢复内置）。'}},
+  ]},
+};
+
+/* ══════════════════ 布局引擎（水面磁贴） ══════════════════ */
+let wall = null, wallId = null, editing = false, cols = 6, gap = 10, unit = 100;
+const $wall = document.getElementById('wall');
+const $editbar = document.getElementById('editbar');
+
+/* 面积不变式（WP 口径）：2 列网格——小=半行（两小占满一行）、
+   长 2×1（=2 小面积）、大 2×2（=2 长面积）、垂直长条 1×2。 */
+function colsByWidth(){ return 2; }
+
+function layoutMetrics(){
+  cols = colsByWidth();
+  const W = $wall.clientWidth;
+  unit = (W - gap*(cols-1)) / cols;
+}
+
+/* 占格解析：active 磁贴占住自己的目标格，其余按原序找位——被挤走的
+   邻居落到第一个空位，CSS 过渡（spring 贝塞尔）呈现水面挤压感。 */
+function resolve(active){
+  const occ = new Set();
+  const cover = (t)=>{ for(let r=t.y;r<t.y+t.h;r++) for(let c=t.x;c<t.x+t.w;c++) occ.add(r+','+c); };
+  if(active){ cover(active); }
+  const fits = (t,x,y)=>{
+    if(!Number.isInteger(x) || !Number.isInteger(y) || t.w>cols) return false;
+    for(let r=y;r<y+t.h;r++) for(let c=x;c<x+t.w;c++){
+      if(c>=cols || occ.has(r+','+c)) return false;
+    }
+    return true;
+  };
+  for(const t of wall.tiles){
+    if(active && t===active) continue;
+    if(fits(t, t.x, t.y)){ cover(t); continue; }
+    let done=false;
+    for(let r=Math.max(0, t.y||0); r<300 && !done; r++){
+      for(let c=0; c<=cols-t.w && !done; c++){
+        if(fits(t,c,r)){ t.x=c; t.y=r; cover(t); done=true; }
+      }
+    }
+  }
+  let maxR=1; for(const t of wall.tiles) maxR=Math.max(maxR,t.y+t.h);
+  return maxR;
+}
+
+function render(){
+  layoutMetrics();
+  const rows = resolve(null);
+  $wall.style.height = (rows*unit + (rows-1)*gap)+'px';
+  for(const t of wall.tiles){
+    let el = t.el;
+    if(!el){
+      el = t.el = buildTile(t);
+      $wall.appendChild(el);
+    }
+    el.style.left=(t.x*(unit+gap))+'px';
+    el.style.top =(t.y*(unit+gap))+'px';
+    el.style.width =(t.w*unit+(t.w-1)*gap)+'px';
+    el.style.height=(t.h*unit+(t.h-1)*gap)+'px';
+    el.classList.toggle('small', t.w<2&&t.h<2);
+    el.classList.toggle('large', t.w>=2&&t.h>=2);
+  }
+}
+
+function coverInner(t, cv){
+  if(WALLS[wallId].taskFace){
+    return {bg:`linear-gradient(135deg,${t.c1},${t.c2})`,
+      html:`<div class="kick-t">${t.k}</div><div class="glyph">${cv.g}</div>
+            <div class="tname">${t.t}</div>`}; // 歌曲处理：专属封面保留（TASK 小标+主图形+任务名）
+  }
+  return {bg:`linear-gradient(135deg,${cv.c1||t.c1},${cv.c2||t.c2})`,
+    html:`<div class="glyph">${cv.g}</div><div class="mark">${cv.ch||t.ch}</div>`};
+}
+function buildTile(t){
+  const el = document.createElement('div');
+  el.className='tile';
+  el._t = t; // 反查数据（手势与详情用）
+  const band = t.w>=2&&t.h>=2 ? 'large' : (t.w>=2||t.h>=2 ? 'wide' : 'small');
+  const f = coverInner(t, (t.covers&&t.covers[0])||t);
+  el.innerHTML =
+    `<div class="fx"><div class="face cover" data-sig="${f.bg}|${f.html}" style="background:${f.bg}">${f.html}</div>` +
+    dataFace(t, band) + `</div>` + handles() +
+    (t.id==='add' ? '' : '<div class="del" title="删除">×</div>');
+  return el;
+}
+
+/* 数据面：按档位展示不同数据范围（small=min · wide=中 · large=全） */
+function dataFace(t, band){
+  const d=t.data; let html='<div class="face data">';
+  if(d.kind==='playlist'){
+    const pct=Math.min(100,Math.round(d.n/1.5));
+    if(band==='small'){
+      html+=`<div class="d-title">${t.t}</div><div class="d-sub">${d.n} 首 · ${d.dur}</div>`;
+    }else if(band==='wide'){
+      html+=ring(pct)+`<div><div class="d-title">${t.t}</div>
+        <div class="d-sub">${d.n} 首 · ${d.dur}</div></div>`;
+      html=`<div class="d-row">${html}</div>`;
+    }else{
+      html+=`<div class="d-row">${ring(pct)}
+        <div><div class="d-title">${t.t}</div><div class="d-sub">${d.n} 首 · ${d.dur}</div></div></div>
+        <div class="d-kv"><span>最近入库</span><b>${d.recent||'—'}</b></div>
+        <div class="d-bar"><i style="width:${pct}%"></i></div>`;
+    }
+  }else if(d.kind==='plugin'){
+    if(band==='small'){
+      html+=`<div class="d-title">${d.name}</div>
+        <div class="d-sub">${d.ver}</div>
+        <div class="d-cap">${d.state}</div>`;
+    }else{
+      html+=`<div class="d-title">${d.name}</div><div class="d-sub">v${d.ver} · ${d.state}</div>
+        <div class="d-tags">${d.caps.map(c=>`<span class="d-tag">${c}</span>`).join('')}</div>`;
+      if(band==='large') html+=`<div class="d-kv"><span>站点自检</span><b>通过 · 90s 缓存</b></div>
+        <div class="d-kv"><span>最近调用</span><b>2 分钟前</b></div>`;
+    }
+  }else{ /* stage */
+    const tot=d.done+d.failed+d.wait, pct=Math.round(d.done/tot*100);
+    if(band==='small'){
+      html+=`<div class="d-title">${t.t}</div>
+        <div class="d-row"><span class="d-num g" style="font-size:20px">${d.done}</span>
+        <span class="d-num r" style="font-size:20px">${d.failed}</span>
+        <span class="d-num n" style="font-size:20px">${d.wait}</span></div>
+        <div class="d-cap">成功 · 失败 · 等待</div>`;
+    }else{
+      html+=`<div class="d-row">${ring(pct)}<div>
+        <div class="d-title">${t.t}</div>
+        <div class="d-sub"><span class="d-num g" style="font-size:15px">${d.done}</span>
+         <span class="d-num r" style="font-size:15px">${d.failed}</span>
+         <span class="d-num n" style="font-size:15px">${d.wait}</span></div>
+        ${d.sub?`<div class="d-cap">${d.sub}</div>`:''}
+        ${d.cur?`<div class="d-cap">当前 · ${d.cur}</div>`:''}</div></div>`;
+      if(band==='large'){
+        html+=`<div class="d-bar"><i style="width:${pct}%"></i></div>
+          <div class="d-kv"><span>进度</span><b>${d.done} / ${tot}</b></div>
+          <div class="d-cap">点入详情看逐任务进度与模型配置</div>`;
+      }
+    }
+  }
+  return html+'</div>';
+}
+function ring(pct){
+  const r=23, C=2*Math.PI*r, off=C*(1-pct/100);
+  return `<div class="ring"><svg width="52" height="52">
+    <circle cx="26" cy="26" r="${r}" stroke="#333" stroke-width="4" fill="none"/>
+    <circle cx="26" cy="26" r="${r}" stroke="#7ccb4e" stroke-width="4" fill="none"
+      stroke-dasharray="${C}" stroke-dashoffset="${off}" stroke-linecap="round"/></svg><b>${pct}%</b></div>`;
+}
+function handles(){
+  return `
+   <div class="hnd corner tl" data-h="tl"></div><div class="hnd corner tr" data-h="tr"></div>
+   <div class="hnd corner bl" data-h="bl"></div><div class="hnd corner br" data-h="br"></div>
+   <div class="hnd edgeV tV" data-h="tV"></div><div class="hnd edgeV bV" data-h="bV"></div>
+   <div class="hnd edgeH lH" data-h="lH"></div><div class="hnd edgeH rH" data-h="rH"></div>`;
+}
+
+/* ══════════════════ 手势 ══════════════════ */
+let press=null, holdTimer=null, dragTile=null, dragKind=null, justEdited=false;
+
+$wall.addEventListener('pointerdown', e=>{
+  const tileEl = e.target.closest('.tile');
+  const hnd = e.target.closest('.hnd');
+  if(editing){
+    const delEl = e.target.closest('.del');
+    if(delEl){ press={del:tileEl._t}; e.preventDefault(); return; } // ×=删除（松手生效）
+    if(!tileEl){ press={bg:true}; return; } // 点空白 → 松手退出
+    if(hnd){ startResize(tileEl._t, hnd.dataset.h, e); }
+    else { startMove(tileEl._t, e); }
+    e.preventDefault(); return;
+  }
+  // 常态：3 秒长按进入编辑；移动/松手取消
+  if(tileEl){
+    press={t:tileEl._t, x:e.clientX, y:e.clientY};
+    clearTimeout(holdTimer);
+    holdTimer=setTimeout(()=>{ if(press){ enterEdit(); justEdited=true; } }, 3000);
+  }
+}, {passive:false});
+
+// move/up 挂 window：快速拖拽移出墙体不丢手势（move 处理只在 dragKind 激活时工作）
+window.addEventListener('pointermove', e=>{
+  if(!editing && press){
+    if(Math.hypot(e.clientX-press.x, e.clientY-press.y)>10){
+      clearTimeout(holdTimer); press=null; }
+  }
+  if(dragKind){ e.preventDefault(); onDrag(e); }
+}, {passive:false});
+
+function deleteTile(t){
+  if(t.id==='add'){ toast('添加磁贴不可删除'); return; }
+  let msg;
+  if(wallId==='plugins') msg='已卸载插件：'+t.t;
+  else if(wallId==='playlists') msg='已删除歌单：'+t.t;
+  else msg='已移除磁贴：'+t.t;
+  wall.tiles=wall.tiles.filter(x=>x!==t);
+  t.el.remove(); t.el=null;
+  render(); toast(msg);
+}
+function toast(m){
+  const el=document.getElementById('toast');
+  el.textContent=m; el.classList.add('on');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('on'), 2600);
+}
+window.addEventListener('pointerup', e=>{
+  clearTimeout(holdTimer);
+  if(dragKind) endDrag();
+  if(editing && press && press.del){ deleteTile(press.del); press=null; return; }
+  if(editing && press && press.bg){
+    editing=false; $wall.classList.remove('editing'); $editbar.style.display='none';
+    flashTiles(); // 出编辑时轻抖一次回弹
+  }
+  if(!editing && press && !justEdited){
+    openDetail(press.t); // 常态单击 = 详情
+  }
+  justEdited=false; press=null;
+});
+
+/* ── 缩放拖拽：角=横纵 · 左右边=横 · 上下边=纵（格点吸附） ── */
+function startResize(t, grip, e){
+  dragKind='resize'; dragTile=t; t.el.classList.add('dragging');
+  t._s={w:t.w,h:t.h,x:t.x,y:t.y, px:e.clientX, py:e.clientY, grip};
+}
+function startMove(t, e){
+  dragKind='move'; dragTile=t; t.el.classList.add('dragging');
+  const r=t.el.getBoundingClientRect();
+  t._s={x:t.x,y:t.y, px:e.clientX, py:e.clientY, ox:(e.clientX-r.left), oy:(e.clientY-r.top)};
+}
+function onDrag(e){
+  const t=dragTile, s=t._s;
+  if(dragKind==='move'){
+    // 跟手：像素级自由移动；落点在松手时吸附格点
+    const nx=e.clientX-s.ox, ny=e.clientY-s.oy;
+    t.el.style.left=nx+'px'; t.el.style.top=ny+'px';
+    t._live={x:Math.round(nx/(unit+gap)), y:Math.round(ny/(unit+gap))};
+    // 预演占用：把其它磁贴按目标位挤开（视觉跟随，松手落定）
+    const gx=clamp(t._live.x,0,cols-t.w), gy=Math.max(0,t._live.y);
+    if(gx!==t.x||gy!==t.y){
+      t.x=gx;t.y=gy; const rows=resolve(t); applyRows(rows); restack();
+    }
+  }else{
+    const dx=e.clientX-s.px, dy=e.clientY-s.py;
+    let w=s.w,h=s.h,x=s.x,y=s.y;
+    const g=s.grip;
+    if(g==='br'){ w=q(s.w*unit+dx); h=q(s.h*unit+dy); }
+    else if(g==='tl'){ w=q(s.w*unit-dx); h=q(s.h*unit-dy);
+      x=s.x+(s.w-w); y=s.y+(s.h-h); }
+    else if(g==='tr'){ w=q(s.w*unit+dx); h=q(s.h*unit-dy); y=s.y+(s.h-h); }
+    else if(g==='bl'){ w=q(s.w*unit-dx); h=q(s.h*unit+dy); x=s.x+(s.w-w); }
+    else if(g==='rH'){ w=q(s.w*unit+dx); }
+    else if(g==='lH'){ w=q(s.w*unit-dx); x=s.x+(s.w-w); }
+    else if(g==='bV'){ h=q(s.h*unit+dy); }
+    else if(g==='tV'){ h=q(s.h*unit-dy); y=s.y+(s.h-h); }
+    w=clamp(w,1,cols); h=clamp(h,1,40); x=clamp(x,0,cols-w); y=Math.max(0,y);
+    if(w!==t.w||h!==t.h||x!==t.x||y!==t.y){
+      t.w=w;t.h=h;t.x=x;t.y=y;
+      const rows=resolve(t); applyRows(rows); restack();
+      // 拖拽中立即同步自身几何（无过渡跟手）
+      t.el.style.left=(t.x*(unit+gap))+'px'; t.el.style.top=(t.y*(unit+gap))+'px';
+      t.el.style.width=(t.w*unit+(t.w-1)*gap)+'px';
+      t.el.style.height=(t.h*unit+(t.h-1)*gap)+'px';
+      t.el.classList.toggle('small', t.w<2&&t.h<2);
+      t.el.classList.toggle('large', t.w>=2&&t.h>=2);
+      refreshDataFace(t); // 档位跨线时数据面范围即时换档
+    }
+  }
+}
+function q(v){ // 量化回不变式：{1,2} 格（1.5 格阈值）
+  return v / unit >= 1.5 ? 2 : 1; }
+function clamp(v,a,b){ return Math.min(b,Math.max(a,v)); }
+
+function endDrag(){
+  const t=dragTile; if(!t) return;
+  dragTile=null; dragKind=null;
+  t.el.classList.remove('dragging'); t.el.classList.add('settle');
+  setTimeout(()=>t.el&&t.el.classList.remove('settle'), 520);
+  render(); refreshDataFace(t);
+  for(const o of wall.tiles) refreshDataFace(o);
+}
+function applyRows(rows){ $wall.style.height=(rows*unit+(rows-1)*gap)+'px'; }
+function restack(){ // 拖拽/缩放中：其它磁贴走过渡（水面挤压），自身无过渡跟手
+  for(const o of wall.tiles){
+    if(o===dragTile) continue;
+    o.el.style.left=(o.x*(unit+gap))+'px'; o.el.style.top=(o.y*(unit+gap))+'px';
+  }
+}
+/* 跨档位时重建数据面（数据范围随档位变化） */
+function refreshDataFace(t){
+  const band=t.w>=2&&t.h>=2?'large':(t.w>=2||t.h>=2?'wide':'small');
+  if(t._band===band) return; t._band=band;
+  const old=t.el.querySelector('.face.data'); if(old) old.remove();
+  t.el.insertAdjacentHTML('beforeend', dataFace(t,band));
+}
+
+/* ── 编辑态进出 ── */
+function enterEdit(){
+  editing=true; $wall.classList.add('editing'); $editbar.style.display='block';
+  for(const t of wall.tiles) t.el.classList.remove('show-data'); // 编辑恒显封面面
+}
+function flashTiles(){ for(const t of wall.tiles){ t.el.style.animation='none'; void t.el.offsetWidth; } }
+
+/* ── 常态：换面引擎——**每片磁贴独立随机计数器**：换面后按随机间隔
+      （3.2~8.4s）重排下一次，相位互不相关；序列 = 封面0 → 封面1 → …
+      → 数据面 → 循环（多封面轮转） ── */
+const flipTimers=[];
+function startFlips(){
+  flipTimers.forEach(clearTimeout); flipTimers.length=0;
+  for(const t of wall.tiles){
+    if(t.id==='add') continue;
+    t._fi=0; applyFace(t,0,true);
+    scheduleFlip(t);
+  }
+}
+function scheduleFlip(t){
+  const tm=setTimeout(()=>{
+    if(!editing && !document.hidden){ tickFace(t); }
+    scheduleFlip(t); // 独立随机重排
+  }, 3200+Math.random()*5200);
+  flipTimers.push(tm);
+}
+function tickFace(t){
+  const nc=t.covers?t.covers.length:1;
+  const n=nc+(t.data?1:0);
+  if(n<=1) return;
+  t._fi=(t._fi+1)%n;
+  applyFace(t,t._fi);
+}
+function applyFace(t, fi, instant){
+  const nc=t.covers?t.covers.length:1;
+  const showData=!!t.data && fi>=nc;
+  const ci=fi%nc;
+  const el=t.el, fx=el.querySelector('.fx');
+  const f=coverInner(t,(t.covers&&t.covers[ci])||t);
+  const sig=f.bg+'|'+f.html+'|'+showData;
+  if(fx.dataset.sig===sig) return;
+  fx.dataset.sig=sig;
+  const mutate=()=>{
+    el.classList.add('noanim'); // 跨面瞬时切换：动画交给 .fx 分型演绎
+    const cover=fx.querySelector('.face.cover');
+    cover.style.background=f.bg; cover.innerHTML=f.html;
+    el.classList.toggle('show-data', showData);
+    setTimeout(()=>el.classList.remove('noanim'), 60);
+  };
+  if(instant){ mutate(); return; }
+  swapFaces(t, mutate);
+}
+/* 换面动效分型（面积不变式口径）：
+   · 小正方形 = 独立随机计数器每次随机二选一：绕纵轴水平反转 / 上下滚动；
+   · 水平长方形 (2×1) = 上下滚动；垂直长方形 (1×2) = 水平滚动；
+   · 大正方形 (2×2) = 上下滚动。 */
+function swapFaces(t, mutate){
+  const fx=t.el.querySelector('.fx');
+  const band = t.w>=2&&t.h>=2 ? 'large' : (t.w>=2 ? 'wide' : (t.h>=2 ? 'vertical' : 'small'));
+  const mode = band==='small'
+    ? (Math.random() < 0.5 ? 'flip' : 'slideV')      // 小片：独立随机二选一
+    : (band==='vertical' ? 'slideH' : 'slideV');      // 宽/大=竖滚 · 垂直=水平滚
+  if(mode==='flip'){
+    fx.style.transition='transform .3s ease-in, opacity .3s';
+    fx.style.transform='rotateY(88deg)'; fx.style.opacity='.25';
+    setTimeout(()=>{ mutate();
+      fx.style.transition='transform .34s ease-out, opacity .34s';
+      fx.style.transform='rotateY(0)'; fx.style.opacity='1';
+    }, 300);
+  }else if(mode==='slideH'){
+    fx.style.transition='transform .34s ease-in, opacity .34s';
+    fx.style.transform='translateX(-16%)'; fx.style.opacity='0';
+    setTimeout(()=>{ mutate();
+      fx.style.transition='none'; fx.style.transform='translateX(16%)'; fx.style.opacity='0';
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        fx.style.transition='transform .42s cubic-bezier(.22,1.18,.32,1), opacity .42s';
+        fx.style.transform='translateX(0)'; fx.style.opacity='1';
+      }));
+    }, 340);
+  }else{
+    fx.style.transition='transform .34s ease-in, opacity .34s';
+    fx.style.transform='translateY(-16%)'; fx.style.opacity='0';
+    setTimeout(()=>{ mutate();
+      fx.style.transition='none'; fx.style.transform='translateY(16%)'; fx.style.opacity='0';
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        fx.style.transition='transform .42s cubic-bezier(.22,1.18,.32,1), opacity .42s';
+        fx.style.transform='translateY(0)'; fx.style.opacity='1';
+      }));
+    }, 340);
+  }
+}
+
+/* ── 详情页（模拟） ── */
+const $mask=document.getElementById('mask'), $sheet=document.getElementById('sheet');
+function openDetail(t){
+  if(t.noDetail){ return; }
+  const d=t.detail||{kick:t.t,rows:[]};
+  document.getElementById('s-kick').textContent=d.kick||'';
+  document.getElementById('s-title').textContent=t.t;
+  document.getElementById('s-body').innerHTML =
+    (d.rows||[]).map(r=>`<div class="srow"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('') +
+    (d.note?`<p class="note">${d.note}</p>`:'');
+  $sheet.classList.add('on'); $mask.classList.add('on');
+}
+function closeSheet(){ $sheet.classList.remove('on'); $mask.classList.remove('on'); }
+$mask.addEventListener('click', closeSheet);
+
+/* ── 页签切换 ── */
+const $tabs=document.getElementById('tabs');
+for(const id in WALLS){
+  const b=document.createElement('button'); b.className='tab'+(id==='process'?' on':'');
+  b.textContent=WALLS[id].title; b.onclick=()=>select(id); b._id=id; $tabs.appendChild(b);
+}
+function select(id){
+  for(const b of $tabs.children) b.classList.toggle('on', b._id===id);
+  wallId=id; wall=WALLS[id];
+  if(wall._inited){ $wall.innerHTML=''; for(const t of wall.tiles) t.el=null; }
+  wall._inited=true; editing=false; $wall.classList.remove('editing');
+  $editbar.style.display='none';
+  render(); startFlips();
+}
+select('process');
+window.addEventListener('resize', ()=>{ for(const t of wall.tiles){t.w=Math.min(t.w,colsByWidth());} render(); });
+</script>
+</body>
+</html>

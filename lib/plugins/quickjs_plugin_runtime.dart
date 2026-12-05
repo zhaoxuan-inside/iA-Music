@@ -171,10 +171,54 @@ class _QuickJsSession implements PluginSession {
     final client = HttpClient();
     try {
       final method = (req['method'] as String? ?? 'GET').toUpperCase();
-      final request = await client.openUrl(method, Uri.parse(url));
-      (req['headers'] as Map<String, Object?>? ?? const {})
-          .forEach((k, v) => request.headers.set(k, v.toString()));
+      final baseHeaders = <String, String>{
+        for (final e
+            in ((req['headers'] as Map<String, Object?>? ?? const {})).entries)
+          e.key: e.value.toString(),
+      };
       final body = req['body'] as String?;
+
+      // GET/HEAD 手动跟随跳转（≤5 跳）并把最终地址回传给插件——b23.tv
+      // 短链只有落在最终 URL 里的 BV 号才能被 resolve 识别（dart 的
+      // HttpClient 自动跟随不暴露最终地址）。
+      if ((method == 'GET' || method == 'HEAD') && body == null) {
+        var current = Uri.parse(url);
+        for (var hop = 0; hop < 6; hop++) {
+          final request = await client.openUrl(method, current);
+          request.followRedirects = false;
+          baseHeaders.forEach((k, v) => request.headers.set(k, v));
+          final resp =
+              await request.close().timeout(const Duration(seconds: 20));
+          final headers = <String, String>{};
+          resp.headers.forEach((k, vs) => headers[k] = vs.join(', '));
+          if (!resp.isRedirect) {
+            final respBody = method == 'HEAD'
+                ? ''
+                : await resp.transform(utf8.decoder).join();
+            return {
+              'status': resp.statusCode,
+              'headers': headers,
+              'body': respBody,
+              'url': current.toString(),
+            };
+          }
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          if (loc == null || loc.isEmpty) {
+            return {
+              'status': resp.statusCode,
+              'headers': headers,
+              'body': '',
+              'url': current.toString(),
+            };
+          }
+          await resp.drain<void>();
+          current = current.resolve(loc);
+        }
+        // 跳满 5 跳仍未落定：按最后地址收尾（宿主不追更深）
+      }
+
+      final request = await client.openUrl(method, Uri.parse(url));
+      baseHeaders.forEach((k, v) => request.headers.set(k, v.toString()));
       if (body != null) {
         request.add(utf8.encode(body));
       }
@@ -183,7 +227,12 @@ class _QuickJsSession implements PluginSession {
       final respBody = await resp.transform(utf8.decoder).join();
       final headers = <String, String>{};
       resp.headers.forEach((k, vs) => headers[k] = vs.join(', '));
-      return {'status': resp.statusCode, 'headers': headers, 'body': respBody};
+      return {
+        'status': resp.statusCode,
+        'headers': headers,
+        'body': respBody,
+        'url': url,
+      };
     } finally {
       client.close();
     }

@@ -59,7 +59,7 @@ async function match(url) { return null; }
 
     expect(changed, contains('app.iamusic.bilibili'));
     final p = await registry.byId('app.iamusic.bilibili');
-    expect(p!.manifest.version, '1.0.0');
+    expect(p!.manifest.version, '1.0.1');
     expect(p.enabled, isFalse, reason: '升级不清掉用户的启停决定');
   });
 

@@ -19,6 +19,7 @@ import 'package:ia_music/state/library_providers.dart';
 import 'package:ia_music/state/listen_providers.dart';
 import 'package:ia_music/state/media_providers.dart';
 import 'package:ia_music/state/playback_controller.dart';
+import 'package:ia_music/state/tile_config.dart';
 import 'package:ia_music/ui/motion/wp_motion.dart';
 import 'package:ia_music/ui/played/played_page.dart';
 
@@ -80,6 +81,7 @@ Widget _app(PlaybackController playback) {
   final recent = _trackOf(id: 2, title: '晴天');
   return ProviderScope(
     overrides: [
+      tileConfigProvider.overrideWith((ref) async => const {}),
       playbackProvider.overrideWith(() => playback),
       coverProvider.overrideWith((ref, key) async => null),
       favoritesSetProvider.overrideWith((ref) => Stream.value(const <int>{})),
@@ -165,13 +167,23 @@ void main() {
     expect(await stepUntil(() => find.text('3 次').evaluate().isNotEmpty),
         isTrue, reason: '历史磁贴一周期内必经随机翻面窗口');
     expect(tester.takeException(), isNull);
-    expect(find.text('晴天'), findsNWidgets(2)); // 正面行 + 背面
-    expect(find.text('A2'), findsNWidgets(2));
+    expect(find.text('晴天'), findsWidgets);
+    expect(find.text('A2'), findsWidgets);
 
     // 背面停留后翻回：背面消失
     expect(await stepUntil(() => find.text('3 次').evaluate().isEmpty),
         isTrue, reason: '背面停留结束翻回正面');
     expect(find.text('晴天'), findsOneWidget);
+  });
+
+  testWidgets('PlayedPage · 禁用编辑：长按 3s 不进入编辑态', (tester) async {
+    await _pumpPage(tester, _FakePlayback(_snapshot()));
+    await tester.pump(_featherSettled);
+    final gesture = await tester.startGesture(tester.getCenter(find.text('晴天')));
+    await tester.pump(const Duration(seconds: 3, milliseconds: 200));
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('完成'), findsNothing);
   });
 
   testWidgets('FlipTile · 超参与上限的磁贴恒为正面', (tester) async {

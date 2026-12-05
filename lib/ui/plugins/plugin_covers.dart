@@ -1,5 +1,5 @@
-/// 插件封面设计——每插件一版手作封面（气质底色渐变 + 主图形 + 水印字），
-/// **按外观模式成对定妆**：暗态深酽（黑底不刺眼）、白天清亮（白底不闷）。
+/// 插件封面设计——每插件一版手作封面（纯色底 + 主图形 + 字符水印），
+/// **按外观模式成对定妆**：暗态降饱和（黑底不刺眼）、白天原色（白底不闷）。
 ///
 /// 插件是外来件，封面按其品牌/内容气质定妆，**独立于主题色**：B 站粉、
 /// YouTube 红、Audius 紫、LibriVox 青绿……一眼认源。未知 id 无设计稿，
@@ -11,6 +11,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../app/theme/design_tokens.dart';
+import '../components/kit/live_tile.dart';
 
 /// 单插件封面设计稿（暗/白天两态成对）。
 class PluginCoverDesign {
@@ -100,38 +101,36 @@ bool pluginCoverCustomOverride(Map<String, dynamic> pageCfg, String tileId) {
   return item != null && item['c'] != null;
 }
 
-/// 手作封面面：气质渐变底（按外观模式取稿）+ 右下水印字 + 居中主图形。
+/// 手作封面面：纯色底（按外观模式降饱和）+ 右下字符水印 + 居中主图形。
 Widget pluginCoverFace(
     String id, double side, Color onColor, PluginCoverDesign design) {
   final glyphSize = (side * 0.26).clamp(28.0, 64.0);
-  final (deep, base) = design.forMode;  return Container(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [deep, base],
-      ),
-    ),
-    child: Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned(
-          right: -6,
-          bottom: -18,
-          child: Text(
-            design.watermark,
-            style: TextStyle(
-                fontSize: side * 0.42,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                color: Colors.white.withValues(alpha: 0.14)),
+  final base = tileFaceColor(design.forMode.$2);
+  final on = tileFaceOnColor(base);
+  return ClipRect(
+    child: Container(
+      color: base,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            right: -6,
+            bottom: -18,
+            child: Text(
+              design.watermark,
+              style: TextStyle(
+                  fontSize: side * 0.42,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: on.withValues(alpha: 0.16)),
+            ),
           ),
-        ),
-        Center(
-          child: Icon(design.glyph,
-              size: glyphSize, color: Colors.white.withValues(alpha: 0.95)),
-        ),
-      ],
+          Center(
+            child: Icon(design.glyph,
+                size: glyphSize, color: on.withValues(alpha: 0.95)),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -148,3 +147,6 @@ Widget? pluginCover(BuildContext ctx, String id, double side, Color onColor) {
 /// 磁贴默认底色锚（按外观模式取当前稿的主色；铭牌面 onColor 由框架计算）。
 Color pluginCoverBaseColor(String id, Color fallback) =>
     _designOf(id)?.forMode.$2 ?? fallback;
+
+/// 插件字符水印（未知插件返回 null，由调用方按名称首字回退）。
+String? pluginCoverWatermark(String id) => _designOf(id)?.watermark;

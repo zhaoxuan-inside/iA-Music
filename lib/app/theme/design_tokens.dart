@@ -330,6 +330,9 @@ abstract final class IaMotion {
   /// 单次翻出/翻回时长。
   static const Duration tileFlip = Duration(milliseconds: 620);
 
+  /// 磁贴竖/横滚换面时长（Zune 风格连续推拉滚动，比翻转更从容）。
+  static const Duration tileSlide = Duration(milliseconds: 850);
+
   /// 背面停留时长（读完次数/歌名/歌手再翻回）。
   static const Duration tileFlipHold = Duration(milliseconds: 2200);
 

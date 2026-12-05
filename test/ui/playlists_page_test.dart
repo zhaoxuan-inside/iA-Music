@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:drift/native.dart';
@@ -174,6 +175,67 @@ void main() {
     await tester.pump(IaMotion.tileFlipCycle);
     expect(find.text('F'), findsOneWidget);
     expect(find.text('B'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('磁贴编辑 · 长按 3s 进编辑 → 角点拖拽缩放 → 落 v2 配置（全链路）',
+      (tester) async {
+    await phone(tester);
+    final db = IaDatabase.connect(NativeDatabase.memory());
+    await db.customSelect('SELECT 1').get(); // onCreate（FTS 建表）
+    final pls = StreamController<List<Playlist>>();
+    addTearDown(pls.close);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        // tileConfigProvider 不覆盖：走真实 settings KV（内存库）——
+        // 编辑落盘（tiles.v2）全链路可断言。
+        dbProvider.overrideWith((ref) => db),
+        playlistListProvider.overrideWith((ref) => pls.stream),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildIaTheme(
+            accent: kDefaultAccent, brightness: IaBrightness.dark),
+        home: const Scaffold(body: PlaylistsPage()),
+      ),
+    ));
+    pls.add([_pl()]);
+    await tester.pump();
+
+    // ── 长按 3s 进编辑 ──
+    final tile = find.byKey(const ValueKey('playlists-tile-playlist-1'));
+    final gesture = await tester.startGesture(tester.getCenter(tile));
+    await tester.pump(const Duration(milliseconds: 700)); // 菜单先开（~500ms）
+    await tester.pump(const Duration(milliseconds: 2500)); // 3s 到点：收菜单进编辑
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pump();
+    expect(find.textContaining('编辑中'), findsOneWidget,
+        reason: '长按 3s 进入编辑模式');
+
+    // ── 角点拖拽缩放：右下角外拖 ~2 格（角=横纵同改，格点吸附） ──
+    final br = tester.getBottomRight(tile) - const Offset(8, 8);
+    final drag = await tester.startGesture(br);
+    for (var i = 1; i <= 10; i++) {
+      await drag.moveBy(const Offset(17, 17)); // 累计 170px ≈ 2 格
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await drag.up();
+    await tester.pump(const Duration(milliseconds: 600)); // 落位 + 落盘链
+
+    // ── 落盘断言：v2 JSON（量化回不变式：1×1 外拖 ~2 格 → 2×2 大）──
+    final raw =
+        await tester.runAsync(() => db.settingsDao.valueOf('tiles.v2'));
+    expect(raw, isNotNull, reason: '几何编辑落 tiles.v2');
+    final cfg = jsonDecode(raw!) as Map<String, dynamic>;
+    final item = ((cfg['playlists'] as Map<String, dynamic>)['playlist-1'] ??
+            const <String, dynamic>{}) as Map<String, dynamic>;
+    expect(item['w'], 2, reason: '角点外拖 → 量化 2 格（2 小=1 长不变式）');
+    expect(item['h'], 2, reason: '纵向同步量化 2（角=横纵同改）');
+    expect(item['x'], 0, reason: '2 格宽只可能从 c0 起（钳制）');
+    expect(item['y'], 0);
+    await tester.pump(const Duration(seconds: 3));
+    await db.close();
     expect(tester.takeException(), isNull);
   });
 }

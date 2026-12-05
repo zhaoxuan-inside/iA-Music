@@ -16,6 +16,9 @@ class ModelDao extends DatabaseAccessor<IaDatabase> with _$ModelDaoMixin {
   Future<ModelFileRow?> readyModel(String id) =>
       (select(modelFiles)..where((m) => m.id.equals(id))).getSingleOrNull();
 
+  /// 全部登记模型（就绪记账面全量；模型管理列表用）。
+  Stream<List<ModelFileRow>> watchAll() => select(modelFiles).watch();
+
   /// 登记/刷新就绪状态（PK=id 覆盖写，换版本重下即刷新）。
   Future<void> markReady({
     required String id,

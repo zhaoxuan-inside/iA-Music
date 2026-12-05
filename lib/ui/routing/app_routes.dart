@@ -18,6 +18,7 @@ import '../layout/route.dart';
 import '../library/track_edit_page.dart';
 import '../plugins/plugins_page.dart';
 import '../search/search_page.dart';
+import '../settings/log_page.dart';
 
 export '../detail/detail_page.dart' show DetailType;
 
@@ -57,3 +58,7 @@ Future<void> openPlugins(BuildContext context) => Navigator.of(context)
 /// 打开歌曲处理页（补全域）。
 Future<void> openProcess(BuildContext context) => Navigator.of(context)
     .push(zuneRoute<void>(builder: (_) => const ProcessPage()));
+
+/// 打开系统统一日志页（所有失败错误原因收口于此）。
+Future<void> openLogs(BuildContext context) =>
+    Navigator.of(context).push(zuneRoute<void>(builder: (_) => const LogPage()));

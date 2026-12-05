@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>歌曲处理 · 磁贴预览（2026-11-30 定稿口径）</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: #1a1a1c;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 32px 0;
+  }
+  /* ── 设备画框：模拟 412px 手机页宽 ── */
+  #device {
+    width: 412px;
+    background: var(--canvas);
+    transition: background .3s;
+    padding: 24px 24px 140px;
+    min-height: 900px;
+  }
+  :root, body.dark {
+    --canvas: #000000;
+    --text-hi: rgba(255,255,255,.92);
+    --text-mid: rgba(255,255,255,.55);
+    --text-low: rgba(255,255,255,.35);
+    --hairline: rgba(255,255,255,.10);
+    --hairline-strong: rgba(255,255,255,.35);
+    --accent: #207227;
+    --error: #FF6B54;
+  }
+  body.light {
+    --canvas: #ffffff;
+    --text-hi: rgba(0,0,0,.90);
+    --text-mid: rgba(0,0,0,.55);
+    --text-low: rgba(0,0,0,.35);
+    --hairline: rgba(0,0,0,.10);
+    --hairline-strong: rgba(0,0,0,.30);
+    --error: #E51400;
+  }
+
+  /* ── 页头（PageHeader：kicker + Zune 大字阶）── */
+  .kicker { font-size: 11px; font-weight: 700; letter-spacing: 2.5px; color: var(--accent); text-transform: uppercase; }
+  h1 { font-size: 44px; font-weight: 300; color: var(--text-hi); margin: 2px 0 6px; letter-spacing: -0.5px; }
+  .subtitle { font-size: 12.5px; color: var(--text-low); margin-bottom: 24px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  .topbar .note { font-size: 11px; color: var(--text-low); letter-spacing: 1px; }
+
+  /* ── 模式切换 ── */
+  #modeToggle {
+    display: inline-flex; border: 1px solid var(--hairline-strong);
+  }
+  #modeToggle button {
+    appearance: none; border: 0; background: transparent; color: var(--text-mid);
+    font: inherit; font-size: 11.5px; padding: 5px 12px; cursor: pointer; letter-spacing: 1px;
+  }
+  #modeToggle button.on { background: var(--accent); color: #fff; }
+
+  /* ── 磁贴墙 ── */
+  #wall { position: relative; }
+  .tile {
+    position: absolute; overflow: hidden; cursor: pointer;
+    transition: transform .18s ease-out;
+  }
+  .tile:active { transform: scale(.965); }
+
+  /* 封面面 */
+  .face-cover { position: absolute; inset: 0; }
+  .face-cover .bleed {
+    position: absolute; opacity: .28; color: #fff;
+  }
+  .face-cover .kicker2 {
+    position: absolute; left: 12px; top: 10px;
+    font-size: 10px; font-weight: 600; letter-spacing: 2px; color: rgba(255,255,255,.72);
+  }
+  .face-cover .glyph { position: absolute; color: #fff; }
+  .face-cover .label {
+    position: absolute; left: 12px; bottom: 10px;
+    font-weight: 300; letter-spacing: 1px; color: #fff;
+  }
+
+  /* 进度面（固定深灰面板，双态恒定） */
+  .face-progress {
+    position: absolute; inset: 0; background: #161616;
+    padding: 10px 12px 12px; display: flex; flex-direction: column;
+  }
+  .fp-title { font-size: 10.5px; font-weight: 600; letter-spacing: 1.5px; white-space: nowrap; overflow: hidden; }
+  .fp-body { flex: 1; display: flex; align-items: center; overflow: hidden; }
+  .fp-body.center-only { /* 与长/大同一条左轨：左对齐，仅垂直居中 */ }
+  .stats { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .stat { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+  .stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat span { opacity: .55; }
+  .stat.done  { color: #7CCB4E; }
+  .stat.failed{ color: #FF6B54; }
+  .stat.wait  { color: rgba(255,255,255,.75); }
+  .fp-summary { font-size: 11px; color: rgba(255,255,255,.55); margin-top: 8px; line-height: 1.45; }
+  .fp-foot {
+    border-top: 1px solid rgba(255,255,255,.125); padding-top: 7px;
+    font-size: 11.5px; color: rgba(255,255,255,.85);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .fp-foot.idle { color: rgba(255,255,255,.38); }
+  .ring-wrap { position: relative; flex: none; }
+  .ring-center {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-variant-numeric: tabular-nums;
+  }
+  .ring-center .sub { opacity: .5; }
+
+  /* ── 动效：小=翻转（rotateY 180），长/大=上下滚动 ──
+     周期 10s：进页停 1.2s(12%) → 换面 620ms(6.2%) → 停 2.2s(22%) → 换回 → 余档静置。
+     逐片随机相位（负 delay）。 */
+  .fx {
+    position: absolute; inset: 0;
+    animation-duration: 10s; animation-iteration-count: infinite;
+    animation-timing-function: cubic-bezier(.4,0,.2,1);
+  }
+  .fx.flip { transform-style: preserve-3d; will-change: transform; }
+  .fx.flip .half { backface-visibility: hidden; position: absolute; inset: 0; }
+  .fx.flip .half.back { transform: rotateY(180deg); }
+  .fx.slide { overflow: hidden; }
+  .fx.slide .track { position: absolute; inset: 0; will-change: transform; }
+  .fx.slide .half { position: absolute; left: 0; width: 100%; height: 100%; }
+  .fx.slide .half.back { top: 100%; }
+  @keyframes flipAnim {
+    0%       { transform: rotateY(0); }
+    12%      { transform: rotateY(0); }
+    18.2%    { transform: rotateY(180deg); }
+    40.4%    { transform: rotateY(180deg); }
+    46.6%    { transform: rotateY(0); }
+    100%     { transform: rotateY(0); }
+  }
+  @keyframes slideAnim {
+    0%       { transform: translateY(0); }
+    12%      { transform: translateY(0); }
+    18.2%    { transform: translateY(-100%); }
+    40.4%    { transform: translateY(-100%); }
+    46.6%    { transform: translateY(0); }
+    100%     { transform: translateY(0); }
+  }
+
+  /* ── 墙下区域 ── */
+  .retry { font-size: 14px; color: var(--accent); background: none; border: 0; font-family: inherit; padding: 10px 0; cursor: pointer; display: block; }
+  .retry:disabled { color: var(--text-low); cursor: default; }
+  .failure { padding: 9px 0; border-bottom: 1px solid transparent; }
+  .failure .kind { font-size: 14px; color: var(--text-mid); }
+  .failure .dot { color: var(--text-low); }
+  .failure .name { font-size: 14px; color: var(--error); }
+</style>
+</head>
+<body class="dark">
+<div id="device">
+  <div class="topbar">
+    <span class="note">SONG PROCESS · TILES PREVIEW</span>
+    <span id="modeToggle">
+      <button id="btnDark" class="on" onclick="setMode('dark')">暗态</button>
+      <button id="btnLight" onclick="setMode('light')">白天</button>
+    </span>
+  </div>
+  <div class="kicker">后台任务</div>
+  <h1>歌曲处理</h1>
+  <div class="subtitle">提取 · 歌名 · 歌词 · 封面 · 歌手 · 专辑 · 音轨 · 向量</div>
+
+  <div id="wall"></div>
+
+  <button class="retry">重试全部失败项</button>
+
+  <div class="failure"><span class="kind">提取</span><span class="dot"> · </span><span class="name">失败歌</span></div>
+  <div class="failure"><span class="kind">歌名·歌词</span><span class="dot"> · </span><span class="name">抖动歌</span></div>
+
+</div>
+
+<script>
+/* ── 数据口径：与 Flutter 页一致 ───────────────────────────── */
+const SKINS = {
+  '提取': { color: '#FA6800', icon: 'download' },
+  '歌名': { color: '#1BA1E2', icon: 'note' },
+  '歌词': { color: '#AA00FF', icon: 'subject' },
+  '封面': { color: '#00ABA9', icon: 'image' },
+  '歌手': { color: '#F472D0', icon: 'person' },
+  '专辑': { color: '#6A00FF', icon: 'album' },
+  '音轨': { color: '#60A917', icon: 'numbers' },
+  '向量': { color: '#647687', icon: 'scatter' },
+};
+const STAGES = [
+  { label: '提取', size: 'wide',  done: 96,  failed: 9,   total: 128, current: '夜曲 (分P)' },
+  { label: '歌名', size: 'wide',  done: 320, failed: 41,  total: 500, current: '抖动歌' },
+  { label: '歌词', size: 'small', done: 301, failed: 60,  total: 500, current: '抖动歌' },
+  { label: '封面', size: 'small', done: 410, failed: 0,   total: 500, current: '夜曲' },
+  { label: '歌手', size: 'small', done: 361, failed: 40,  total: 500, current: '抖动歌' },
+  { label: '专辑', size: 'small', done: 180, failed: 190, total: 500, current: '抖动歌' },
+  { label: '音轨', size: 'small', done: 290, failed: 95,  total: 500, current: '抖动歌' },
+  { label: '向量', size: 'large', done: 210, failed: 12,  total: 500, current: '夜曲' },
+];
+
+/* ── 排布：贪心行优先占格（与 packTiles 同口径） ─────────────── */
+const UNIT = (412 - 24*2 - 8) / 2;   // 178
+const SP = 8, COLS = 2;
+function pack(specs) {
+  const occ = {};  // row -> Set(cols)
+  const fits = (r, c, w, h) => {
+    for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++)
+      if (x >= COLS || (occ[y]?.has(x))) return false;
+    return true;
+  };
+  const occupy = (r, c, w, h) => {
+    for (let y = r; y < r + h; y++) {
+      (occ[y] ??= new Set());
+      for (let x = c; x < c + w; x++) occ[y].add(x);
+    }
+  };
+  const out = [];
+  for (const s of specs) {
+    const w = s.size === 'small' ? 1 : 2, h = s.size === 'large' ? 2 : 1;
+    let row = 0, placed = false;
+    while (!placed) {
+      for (let col = 0; col < COLS; col++) if (fits(row, col, w, h)) {
+        occupy(row, col, w, h);
+        out.push({ ...s, col, row, wU: w, hU: h });
+        placed = true; break;
+      }
+      if (!placed) row++;
+    }
+  }
+  return out;
+}
+
+/* ── 暗态降饱和：HSL 饱和度×0.55、亮度×0.82（与 _faceColor 同公式）── */
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (max === r) h = 60 * (((g - b) / d) % 6);
+  else if (max === g) h = 60 * ((b - r) / d + 2);
+  else h = 60 * ((r - g) / d + 4);
+  if (h < 0) h += 360;
+  return [h, s, l];
+}
+function faceColor(hex, dark) {
+  if (!dark) return hex;
+  const [h, s, l] = hexToHsl(hex);
+  return `hsl(${h.toFixed(1)} ${(s * .55 * 100).toFixed(1)}% ${(l * .82 * 100).toFixed(1)}%)`;
+}
+
+/* ── 内联 SVG 图形（描边风，对应 Material 图标） ─────────────── */
+const SVG = {
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 19h14"/></svg>',
+  note: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="8.5" cy="17.5" r="3"/><path d="M10.7 17.5V4h1.6v13.5z"/><path d="M10.7 4l7 2.2v5.3l-7-2.2z"/></svg>',
+  subject: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h11"/><path d="M4 18h16"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="1"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M20 15.5l-4.5-4.5-8 8"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c1.3-3.8 3.8-5.8 6.5-5.8s5.2 2 6.5 5.8"/></svg>',
+  album: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg>',
+  numbers: '<svg viewBox="0 0 24 24"><text x="12" y="16" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor" font-family="inherit">123</text></svg>',
+  scatter: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="6" r="1.9"/><circle cx="12.5" cy="10.5" r="2.7"/><circle cx="18.5" cy="4.5" r="1.7"/><circle cx="7" cy="16.5" r="1.7"/><circle cx="16.5" cy="17.5" r="2.1"/></svg>',
+};
+const svgOf = (name, size) =>
+  `<span style="display:inline-block;width:${size}px;height:${size}px">${SVG[name]}</span>`;
+
+/* ── 进度面构建（按档位分档数据，与 _processProgressFace 同构）── */
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function truncName(t) { return t.length <= 7 ? t : t.slice(0, 7) + '...'; }
+
+function statRow(n, label, cls, vs, ls) {
+  return `<div class="stat ${cls}"><b style="font-size:${vs}px">${n}</b><span style="font-size:${ls}px">${label}</span></div>`;
+}
+function ring(side, stroke, done, failed, total, big) {
+  const R = side / 2 - stroke / 2;
+  const C = side / 2;
+  const circ = 2 * Math.PI * R;
+  const sf = total <= 0 ? 1 : done / total, ff = total <= 0 ? 0 : failed / total;
+  const centerNum = big ? 24 : 17, centerSub = big ? 11 : 8.5;
+  return `<div class="ring-wrap" style="width:${side}px;height:${side}px">
+    <svg width="${side}" height="${side}">
+      <circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="var(--hairline-strong)" stroke-width="${stroke}"/>
+      <circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="var(--error)" stroke-width="${stroke}"
+        stroke-dasharray="${(circ * ff).toFixed(2)} ${circ}" transform="rotate(-90 ${C} ${C})"
+        style="transform-origin:${C}px ${C}px;transform:scaleX(-1)"/>
+      <circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="#60A917" stroke-width="${stroke}"
+        stroke-dasharray="${(circ * sf).toFixed(2)} ${circ}" transform="rotate(-90 ${C} ${C})"/>
+    </svg>
+    <div class="ring-center" style="font-size:${centerNum}px;font-weight:300"><span>${done}</span><span class="sub" style="font-size:${centerSub}px">&nbsp;/${total}</span></div>
+  </div>`;
+}
+function progressFace(s) {
+  const skin = SKINS[s.label];
+  const wait = Math.max(0, s.total - s.done - s.failed);
+  const idle = !s.current;
+  const big = s.size === 'large';
+  const body = s.size === 'small'
+    ? `<div class="fp-body center-only"><div class="stats">
+        ${statRow(s.done, '成功', 'done', 14, 10.5)}
+        ${statRow(s.failed, '失败', 'failed', 14, 10.5)}
+        ${statRow(wait, '等待', 'wait', 14, 10.5)}
+      </div></div>`
+    : `<div class="fp-body">
+        ${ring(big ? 96 : 64, big ? 7 : 5, s.done, s.failed, s.total, big)}
+        <div style="width:${big ? 24 : 12}px;flex:none"></div>
+        <div class="stats">
+          ${statRow(s.done, '成功', 'done', big ? 16 : 13.5, big ? 11.5 : 10)}
+          ${statRow(s.failed, '失败', 'failed', big ? 16 : 13.5, big ? 11.5 : 10)}
+          ${statRow(wait, '等待', 'wait', big ? 16 : 13.5, big ? 11.5 : 10)}
+        </div>
+      </div>`;
+  return `<div class="face-progress">
+    <div class="fp-title" style="color:${skin.color}">${esc(s.label)} · 进度</div>
+    ${body}
+    <div class="fp-foot ${idle ? 'idle' : ''}">${idle ? '空闲 · 无进行中任务' : '正在处理 · ' + esc(truncName(s.current))}</div>
+  </div>`;
+}
+
+/* ── 装墙 ───────────────────────────────────────────────────── */
+function build(dark) {
+  const wall = document.getElementById('wall');
+  wall.innerHTML = '';
+  let maxRow = 0;
+  pack(STAGES).forEach((s, i) => {
+    maxRow = Math.max(maxRow, s.row + s.hU);
+    const w = s.wU * UNIT + (s.wU - 1) * SP;
+    const h = s.hU * UNIT + (s.hU - 1) * SP;
+    const side = w; // Flutter 的 side = 磁贴宽
+    const skin = SKINS[s.label];
+    const big = side > 200;
+    const mainIcon = big ? 56 : 44, labelFont = big ? 26 : 21;
+    const bleedSize = side * 0.62;
+    const cover = `<div class="face-cover" style="background:${faceColor(skin.color, dark)}">
+      <div class="bleed" style="right:${-side * .08}px;bottom:${-side * .08}px">${svgOf(skin.icon, bleedSize)}</div>
+      <div class="kicker2">TASK ${String(i + 1).padStart(2, '0')}</div>
+      <div class="glyph" style="left:14px;top:${side * .2}px">${svgOf(skin.icon, mainIcon)}</div>
+      <div class="label" style="font-size:${labelFont}px">${esc(s.label)}</div>
+    </div>`;
+    const back = progressFace(s);
+    const fx = s.size === 'small' ? 'flip' : 'slide';
+    const anim = fx === 'flip' ? 'flipAnim' : 'slideAnim';
+    const delay = -(Math.random() * 10).toFixed(2);
+    const half = (inner, cls) =>
+      `<div class="half ${cls}" style="background:${dark ? '#161616' : 'transparent'}">${inner}</div>`;
+    // 翻转容器两面同色底（封面面自带底色；进度面自带 #161616）
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.style.cssText = `left:${s.col * (UNIT + SP)}px;top:${s.row * (UNIT + SP)}px;width:${w}px;height:${h}px`;
+    el.innerHTML = `<div class="fx ${fx}">
+      ${fx === 'flip'
+        ? half(cover, 'front') + half(back, 'back')
+        : `<div class="track" style="animation-name:${anim};animation-delay:${delay}s">${half(cover, 'front')}${half(back, 'back')}</div>`}
+    </div>`;
+    if (fx === 'flip') {
+      el.querySelector('.fx').style.cssText = `animation-name:${anim};animation-delay:${delay}s`;
+    }
+    wall.appendChild(el);
+  });
+  wall.style.height = maxRow * UNIT + (maxRow - 1) * SP + 'px';
+}
+
+let dark = true;
+function setMode(m) {
+  dark = m === 'dark';
+  document.body.className = m;
+  document.getElementById('btnDark').className = dark ? 'on' : '';
+  document.getElementById('btnLight').className = dark ? '' : 'on';
+  build(dark);
+}
+build(dark);
+</script>
+</body>
+</html>

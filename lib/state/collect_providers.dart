@@ -296,6 +296,36 @@ class CollectTasksApi {
   /// 批量任务失败重试。
   Future<int> retryFailed() => _db.collectDao.retryFailed();
 
+  /// 批量开始：恢复所有已暂停任务并驱动执行。
+  Future<void> startAll() async {
+    final rows = await _db.collectDao.watchAll().first;
+    for (final r in rows) {
+      if (r.status == CollectStatusCol.paused) {
+        await _db.collectDao.resumeTask(r.id);
+      }
+    }
+    await drive();
+  }
+
+  /// 批量暂停：暂停所有等待中与运行中任务。
+  Future<void> pauseAll() async {
+    final rows = await _db.collectDao.watchAll().first;
+    for (final r in rows) {
+      if (r.status == CollectStatusCol.pending ||
+          r.status == CollectStatusCol.running) {
+        await pauseTask(r.id);
+      }
+    }
+  }
+
+  /// 批量删除：删除当前所有提取任务记录。
+  Future<void> deleteAll() async {
+    final rows = await _db.collectDao.watchAll().first;
+    for (final r in rows) {
+      await deleteTask(r.id);
+    }
+  }
+
   /// 单任务暂停：pending/failed → paused（DAO）；running → 登记取消
   /// （下载泵检查点触发转 paused）并即时置 paused 反馈。
   Future<void> pauseTask(int id) async {

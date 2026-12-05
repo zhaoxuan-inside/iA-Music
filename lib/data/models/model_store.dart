@@ -6,6 +6,7 @@
 /// 下载的存在——模型资产管理与推理计算的分界线就在这里。
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -112,6 +113,23 @@ class ModelStore {
 
   /// 登记行透传（组合根按当前生效 id 取路径——自定义模型直读登记面）。
   Future<ModelFileRow?> readyModel(String id) => _dao.readyModel(id);
+
+  /// 注销登记并删除模型文件（自定义模型清理用；内置模型不经此入口）。
+  Future<void> remove(String id) async {
+    final row = await _dao.readyModel(id);
+    await _dao.forget(id);
+    _inFlight.remove(id)?.ignore(); // 在途下载句柄丢弃：登记已清，无需等待
+    if (row != null) {
+      try {
+        final f = File(row.filePath);
+        if (f.existsSync()) {
+          await f.delete();
+        }
+      } on Object {
+        // 文件清不掉只留孤儿件，登记已清（下一轮不会再用）
+      }
+    }
+  }
 
   Future<String?> _ensureReady({
     required String id,

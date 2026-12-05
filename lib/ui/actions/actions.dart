@@ -42,18 +42,60 @@ class DbActions {
   Future<void> playNext(Track t) =>
       _ref.read(playbackProvider.notifier).playNext(t);
 
-  /// 删除一首歌：只删音频文件并标记缺失。曲库列表不再出现、播放自动跳过，
-  /// 但已建立的数据（歌单条目 / 播放历史 / 喜欢 / 歌词）全部保留；文件放回原位重扫即复活。
-  Future<void> deleteTrack(Track t) async {
-    try {
+  /// 删除一首歌（终局动作）：删音频文件 + 清库内全部数据（FTS / 歌单
+  /// 条目（含喜欢）/ 播放历史 / 歌词元数据 / 封面缓存 / 嵌入向量 / 主行）。
+  /// 与扫描发现的文件消失（标缺失保守保留、重扫复活）分道——用户主动
+  /// 删除即清账，不留灰行。
+  /// 返回 false = 音频文件删不掉（占用/权限）：整体放弃**不动库**——
+  /// 先清库再留文件，重扫会以新行复活而使用数据已丢，两头都坏。
+  Future<bool> deleteTrack(Track t) async {
+    if (t.path.isNotEmpty) {
       final f = File(t.path);
-      if (t.path.isNotEmpty && await f.exists()) {
+      if (await f.exists()) {
+        try {
+          await f.delete();
+        } on Object {
+          return false;
+        }
+      }
+    }
+    final db = _ref.read(dbProvider);
+    final dirs = await _ref.watch(cacheDirsProvider.future);
+    // 封面：只清应用缓存封面（cover_<id>.jpg）；音乐目录里的同名图是
+    // 用户自有文件，永不触碰（封面链决议 §3 的记账来源）。
+    final cover = t.coverPath;
+    if (cover != null && cover.isNotEmpty) {
+      await _deleteOwnedFile(cover, dirs.covers);
+    }
+    // 歌词：应用写的 .lrc（在线/粘贴经 sidecar 同名写入或 lyrics 缓存
+    // 兜底）随歌清除；用户的自有 sidecar（kind=sidecar）不动。
+    final meta = await db.lyricsDao.metaOf(t.id);
+    final lrc = meta?.lrcPath;
+    if (lrc != null && lrc.isNotEmpty) {
+      final kind = meta?.kind ?? 'none';
+      await _deleteOwnedFile(lrc, dirs.lyrics,
+          own: kind == 'online' || kind == 'pasted');
+    }
+    await db.libraryDao.purgeTrack(t.id);
+    return true;
+  }
+
+  /// 只删归属应用沙箱缓存目录的文件；[own] 额外放行应用生成的同名件
+  /// （音乐目录里的 .lrc sidecar）。删不掉不阻断主流程——残留件无库内
+  /// 引用，只是孤儿文件。
+  Future<void> _deleteOwnedFile(String path, String dir,
+      {bool own = false}) async {
+    if (!path.startsWith('$dir${Platform.pathSeparator}') && !own) {
+      return;
+    }
+    try {
+      final f = File(path);
+      if (await f.exists()) {
         await f.delete();
       }
     } on Object {
-      // 文件删不掉（占用/权限）也照样标缺失，行为与文件消失一致
+      // 文件占用/权限：留孤儿文件，不做二次处置
     }
-    await _ref.read(dbProvider).libraryDao.markMissing([t.id]);
   }
 }
 
@@ -145,7 +187,7 @@ Future<void> _confirmDeleteTrack(
             fontSize: 20, fontWeight: IaType.light, color: IaColors.textHi),
       ),
       content: Text(
-        '将删除音频文件并从曲库移除（播放时自动跳过）；歌单、播放记录与喜欢都会保留。',
+        '将删除音频文件，并同步清除库内数据（歌单条目、播放记录、喜欢、歌词、封面、向量）。此操作不可恢复。',
         style: TextStyle(fontSize: 14.5, height: 1.5, color: IaColors.textMid),
       ),
       actions: [
@@ -165,8 +207,12 @@ Future<void> _confirmDeleteTrack(
   if (ok != true) {
     return;
   }
-  await ref.read(dbActionsProvider).deleteTrack(track);
+  final deleted = await ref.read(dbActionsProvider).deleteTrack(track);
   if (context.mounted) {
-    showWpToast(context, title: '曲库', message: '已删除「${track.title}」');
+    showWpToast(context,
+        title: '曲库',
+        message: deleted
+            ? '已删除「${track.title}」'
+            : '删除失败：文件被占用或无权限');
   }
 }

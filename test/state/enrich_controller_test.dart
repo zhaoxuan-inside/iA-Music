@@ -7,6 +7,7 @@ library;
 
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -255,5 +256,78 @@ void main() {
     expect(st.lastSummary, isNot(contains('向量中断')));
     expect(
         diagRecords.where((r) => r.startsWith('补全向量中断')), isEmpty);
+  });
+
+  test('词向量轮：无音频端口时仅词向量待算，resumeIfNeeded 仍接棒跑完', () async {
+    final rootId = await db.libraryDao.addRoot('/music');
+    await db.libraryDao.upsertScannedBatch([
+      TrackUpsert(
+        rootId: rootId,
+        relPath: 't5.mp3',
+        path: '/music/t5.mp3',
+        title: '有词缺向量',
+        artist: '歌手',
+        album: '专辑',
+        genre: '',
+        needsMeta: false,
+        trackNo: 5,
+        durationMs: 60000,
+        sizeBytes: 10,
+        contentHash: 'h5',
+        audioFormat: 'mp3',
+      ),
+    ]);
+    final t = (await db.libraryDao.getTracks()).single;
+    final lrc = File('${cacheDir.path}/t5.lrc');
+    await lrc.writeAsString('[00:01.00] 晚风吹过山岗\n[00:05.00] 星光落满衣裳');
+    await db.lyricsDao.upsert(
+      t.id,
+      LyricsMetaCompanion.insert(
+        trackId: Value(t.id),
+        kind: const Value('sidecar'),
+        lrcPath: Value(lrc.path),
+      ),
+    );
+    expect(await db.vectorDao.countWithoutLyricVector(), 1);
+
+    await container.read(enrichProvider.notifier).resumeIfNeeded();
+
+    expect(await db.vectorDao.countWithoutLyricVector(), 0,
+        reason: '无音频嵌入端口时，词向量池仍由 resumeIfNeeded 接棒完成');
+    expect(await db.vectorDao.allVectors(kLyricVectorModel, kind: 'lyrics'),
+        hasLength(1));
+  });
+
+  test('resetForRetry：仅重置 vector_attempts >= 3，不连带重置已完成元数据', () async {
+    final rootId = await db.libraryDao.addRoot('/music');
+    await db.libraryDao.upsertScannedBatch([
+      TrackUpsert(
+        rootId: rootId,
+        relPath: 't6.mp3',
+        path: '/music/t6.mp3',
+        title: '三败向量',
+        artist: '歌手',
+        album: '专辑',
+        genre: '',
+        needsMeta: false,
+        trackNo: 6,
+        durationMs: 60000,
+        sizeBytes: 10,
+        contentHash: 'h6',
+        audioFormat: 'mp3',
+      ),
+    ]);
+    final t = (await db.libraryDao.getTracks()).single;
+    for (var i = 0; i < 3; i++) {
+      await db.vectorDao.bumpVectorAttempts(t.id);
+    }
+    expect(await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 0);
+
+    await db.libraryDao.resetForRetry();
+
+    expect(await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 1,
+        reason: '手动重试必须把 vector_attempts >= 3 放回向量池');
+    expect(await db.libraryDao.countNeedsEnrichment(), 0,
+        reason: '已完成元数据的曲目不得被重置回元数据池');
   });
 }

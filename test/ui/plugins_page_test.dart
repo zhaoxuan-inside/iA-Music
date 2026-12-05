@@ -86,25 +86,26 @@ void main() {
 
     // 后退按钮已删除（WP 式：靠系统返回）
     expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
-    // 初始封面面：source 用音符图标，其余扩展图标；添加磁贴在位
-    expect(find.byIcon(Icons.music_note), findsOneWidget);
-    expect(find.byIcon(Icons.extension), findsOneWidget);
+    // 初始封面面：source 用音符字符 ♫，其余扩展用 ❖；添加磁贴在位
+    expect(find.text('♫'), findsNWidgets(2));
+    expect(find.text('❖'), findsNWidgets(2));
     expect(find.byIcon(Icons.add), findsOneWidget);
     expect(find.text('添加插件'), findsOneWidget);
 
-    // 磁贴反转（翻出起点逐片随机）→ 数据视图面：名称小字置顶 + 大字版本
-    // + 能力/状态行（墙下不再有说明行）。两片起点独立，各自扫窗断言。
+    // 磁贴换面（每片独立随机计数器）→ 数据视图面：名称小字置顶 + 大字版本
+    // + 能力/状态行。封面面本身带名称文本，故以版本号作为数据面标记；
+    // 两片计数器独立，各自扫窗断言。
     expect(
         await stepUntil(
-            tester, () => find.text('演示源').evaluate().isNotEmpty),
+            tester, () => find.text('v1.2.0').evaluate().isNotEmpty),
         isTrue,
-        reason: '演示源磁贴一周期内必经随机翻面窗口');
+        reason: '演示源磁贴必经随机换面窗口露出数据面');
     expect(find.text('v1.2.0'), findsOneWidget);
     expect(
         await stepUntil(
             tester, () => find.text('v0.3.1').evaluate().isNotEmpty),
         isTrue,
-        reason: '小工具磁贴一周期内必经随机翻面窗口');
+        reason: '小工具磁贴必经随机换面窗口露出数据面');
     expect(find.textContaining('已禁用'), findsOneWidget);
   });
 

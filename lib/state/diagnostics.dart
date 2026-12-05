@@ -94,9 +94,45 @@ class DiagnosticsController extends Notifier<DiagEntry?> {
 final diagnosticsProvider =
     NotifierProvider<DiagnosticsController, DiagEntry?>(DiagnosticsController.new);
 
+/// 日志文件持久化开关（默认关；打开后写入单个 100MB 循环文件 trace.log）。
+class LogPersistController extends Notifier<bool> {
+  static const _key = 'diag.filePersist';
+
+  @override
+  bool build() {
+    ref.keepAlive();
+    _load();
+    return false;
+  }
+
+  Future<void> _load() async {
+    try {
+      final raw = await ref.read(settingsServiceProvider).getString(_key);
+      if (raw == '1') {
+        state = true;
+      }
+    } on Object {
+      // 忽略
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    state = enabled;
+    try {
+      await ref
+          .read(settingsServiceProvider)
+          .setString(_key, enabled ? '1' : '0');
+    } on Object {
+      // 忽略
+    }
+  }
+}
+
+final logPersistProvider =
+    NotifierProvider<LogPersistController, bool>(LogPersistController.new);
+
 /// 日志追踪状态：追踪期累积的错误/插件日志条目（上限 200 条，持久化
-/// 跨重启）——**全系统错误日志的唯一归口**（开关已废止：错误恒入册，
-/// 关于页常驻可复制）。
+/// 跨重启）——**全系统错误日志的唯一归口**。
 class TraceLogState {
   const TraceLogState({this.entries = const []});
 
@@ -106,8 +142,16 @@ class TraceLogState {
       TraceLogState(entries: entries ?? this.entries);
 }
 
-/// 日志追踪控制器：**全系统错误恒入册**（无开关；诊断漏斗 + 插件沙箱
-/// 日志全部归口这里），一键复制文本导出。
+/// 格式化日志时间戳（`YYYY-MM-DD HH:mm:ss`）。
+String formatLogTime(DateTime dt) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${dt.year}-${two(dt.month)}-${two(dt.day)} '
+      '${two(dt.hour)}:${two(dt.minute)}:${two(dt.second)}';
+}
+
+/// 日志追踪控制器：**全系统错误与插件日志唯一归口**。
+/// 支持时间戳倒序展示、单条/批量删除、一键导出与一键复制；
+/// 当 [logPersistProvider] 打开时同步落盘单个 100MB 循环文件 `trace.log`。
 class TraceLogController extends Notifier<TraceLogState> {
   static const _listKey = 'diag.trace.log';
   static const _cap = 200;
@@ -137,8 +181,22 @@ class TraceLogController extends Notifier<TraceLogState> {
     }
   }
 
+  Future<void> _persist(List<DiagEntry> entries) async {
+    try {
+      await ref
+          .read(settingsServiceProvider)
+          .setString(
+              _listKey,
+              entries.isEmpty
+                  ? ''
+                  : jsonEncode([for (final e in entries) e.toJson()]));
+    } on Object {
+      // 持久化失败不阻断
+    }
+  }
+
   /// 记录一条（错误/插件沙箱日志）。归口唯一入口——诊断漏斗与插件
-  /// 日志都从这里落册 + 落文件（≤100MB 滚动，trace.log）。
+  /// 日志都从这里落册；开启持久化开关时同步落单个 100MB 循环文件。
   Future<void> record(String source, Object error, [StackTrace? st]) async {
     final detail = st == null
         ? '$error'
@@ -152,36 +210,54 @@ class TraceLogController extends Notifier<TraceLogState> {
       entries.removeRange(0, entries.length - _cap);
     }
     state = state.copyWith(entries: entries);
-    try {
-      await ref
-          .read(settingsServiceProvider)
-          .setString(_listKey, jsonEncode([for (final e in entries) e.toJson()]));
-    } on Object {
-      // 持久化失败不阻断
+    await _persist(entries);
+    // 日志文件（单个 100MB 循环）：仅在持久化开关打开时写入
+    if (ref.read(logPersistProvider)) {
+      unawaited(ref
+          .read(logFileWriterProvider.future)
+          .then((w) =>
+              w.writeLine('── ${formatLogTime(now)} · $source\n$detail\n'))
+          .catchError((Object _) {}));
     }
-    // 日志文件（滚动 100MB）：失败静默
-    unawaited(ref
-        .read(logFileWriterProvider.future)
-        .then((w) => w.writeLine('── $now · $source\n$detail\n'))
-        .catchError((Object _) {}));
   }
 
-  /// 一键复制文本（关于页日志块，点击即复制）。
-  String copyText() {
-    if (state.entries.isEmpty) {
+  /// 按时间倒序格式化日志文本（一键复制 / 一键导出共用）。
+  String copyText([List<DiagEntry>? subset]) {
+    final list = (subset ?? state.entries).reversed.toList();
+    if (list.isEmpty) {
       return 'iA-Music 日志 · 无错误日志';
     }
-    return 'iA-Music 日志 · ${state.entries.length} 条\n'
-        '${state.entries.map((e) => '── ${e.at} · ${e.source}\n${e.detail}').join('\n\n')}';
+    return 'iA-Music 日志 · ${list.length} 条\n'
+        '${list.map((e) => '── ${formatLogTime(e.at)} · ${e.source}\n${e.detail}').join('\n\n')}';
+  }
+
+  /// 删除单条（索引为正序 [state.entries] 下标）。
+  Future<void> removeAt(int index) => removeIndices({index});
+
+  /// 批量删除（索引集合为正序 [state.entries] 下标）。
+  Future<void> removeIndices(Set<int> indices) async {
+    if (indices.isEmpty) {
+      return;
+    }
+    final next = [
+      for (var i = 0; i < state.entries.length; i++)
+        if (!indices.contains(i)) state.entries[i],
+    ];
+    state = state.copyWith(entries: next);
+    await _persist(next);
+    if (next.isEmpty) {
+      unawaited(ref.read(diagnosticsProvider.notifier).clear());
+    }
   }
 
   Future<void> clear() async {
     state = state.copyWith(entries: const []);
-    try {
-      await ref.read(settingsServiceProvider).setString(_listKey, '');
-    } on Object {
-      // 忽略
-    }
+    await _persist(const []);
+    unawaited(ref.read(diagnosticsProvider.notifier).clear());
+    unawaited(ref
+        .read(logFileWriterProvider.future)
+        .then((w) => w.clear())
+        .catchError((Object _) {}));
   }
 }
 

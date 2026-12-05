@@ -57,8 +57,8 @@ import 'config/embedding_config.dart';
 /// state 层所需的 data 行类/状态枚举经此中继（state 禁 import data；
 /// 类型可见性走组合根单一通道）。
 export '../data/database.dart'
-    show CollectStatusCol, CollectTaskRow, HistoryItem, IaDatabase, PlaylistDao,
-         RepositoryRoot;
+    show CollectStatusCol, CollectTaskRow, HistoryItem, IaDatabase, ModelFileRow,
+         PlaylistDao, RepositoryRoot;
 
 final dbProvider = Provider<IaDatabase>((ref) {
   final db = IaDatabase(openAppDatabase());
@@ -288,6 +288,12 @@ final modelStoreProvider = FutureProvider<ModelStore>((ref) async {
   return ModelStore(ref.watch(dbProvider), dirs.models);
 });
 
+/// 全部登记模型（存储页模型管理列表；就绪记账面实时流）。
+final modelFilesProvider =
+    StreamProvider<List<ModelFileRow>>((ref) {
+  return ref.watch(dbProvider).modelDao.watchAll();
+});
+
 /// 当前生效的嵌入模型标识（向量池/向量行的 model 列口径）。
 /// 内置 yamnet-1024-v1；手动更换的自定义模型按 `custom-<hash8>` 切换。
 final activeModelIdProvider = FutureProvider<String>((ref) async {
@@ -348,23 +354,28 @@ final embeddingModelPathProvider = FutureProvider<String?>((ref) async {
 /// 不可用链：模型未下载/下载失败/原生侧缺失/模型装载失败 → null，
 /// 补全管线按「端口不可用」会话级禁用向量轮，下一轮 runOnce 重试。
 final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
-  return LitertYamnetAdapter(resolveModel: () async {
-    try {
-      final path = await ref.read(embeddingModelPathProvider.future);
-      if (path != null) {
-        return path;
-      }
-      // 解析失败**不能留在缓存里**：FutureProvider 会把 null 缓存到会话
-      // 结束——此后每轮向量批都拿到同一个 null，向量永远零进度（下载
-      // 恢复也不自愈）。失败即失效，下一轮 runOnce 重算重试。
-      ref.invalidate(embeddingModelPathProvider);
-      return null;
-    } on Object catch (e) {
-      ref.invalidate(embeddingModelPathProvider);
-      unawaited(ref.read(diagnosticsProvider.notifier).record('模型下载', e));
-      return null;
-    }
-  });
+  return LitertYamnetAdapter(
+      resolveModel: () async {
+        try {
+          final path = await ref.read(embeddingModelPathProvider.future);
+          if (path != null) {
+            return path;
+          }
+          // 解析失败**不能留在缓存里**：FutureProvider 会把 null 缓存到会话
+          // 结束——此后每轮向量批都拿到同一个 null，向量永远零进度（下载
+          // 恢复也不自愈）。失败即失效，下一轮 runOnce 重算重试。
+          ref.invalidate(embeddingModelPathProvider);
+          return null;
+        } on Object catch (e) {
+          ref.invalidate(embeddingModelPathProvider);
+          unawaited(ref.read(diagnosticsProvider.notifier).record('模型下载', e));
+          return null;
+        }
+      },
+      // 端口级不可用的真实原因进诊断（真机排障锚点）
+      onUnavailable: (reason) => unawaited(ref
+          .read(diagnosticsProvider.notifier)
+          .record('向量端口', StateError(reason))));
 });
 
 /// AcoustID 查询客户端。
@@ -394,7 +405,13 @@ final coverPluginProvider = FutureProvider<CoverPlugin>((ref) async {
 final yamnetPluginProvider = FutureProvider<YamnetPlugin>((ref) async {
   return YamnetPlugin(
     port: await ref.watch(embeddingPortProvider.future),
-    resolveModel: () => ref.read(embeddingModelPathProvider.future),
+    resolveModel: () async {
+      final path = await ref.read(embeddingModelPathProvider.future);
+      if (path == null) {
+        ref.invalidate(embeddingModelPathProvider);
+      }
+      return path;
+    },
   );
 });
 
@@ -419,6 +436,12 @@ final enrichmentServiceProvider = FutureProvider<EnrichmentService>((ref) async 
       embeddingPort: caps.yamnet.port,
       acoustid: caps.recognize.acoustid,
       coverChain: caps.cover.chain,
-      resolveModel: () => ref.read(embeddingModelPathProvider.future),
+      resolveModel: () async {
+        final path = await ref.read(embeddingModelPathProvider.future);
+        if (path == null) {
+          ref.invalidate(embeddingModelPathProvider);
+        }
+        return path;
+      },
       capabilities: caps);
 });

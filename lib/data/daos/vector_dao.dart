@@ -78,7 +78,8 @@ class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
   Future<int> countAliveWithoutVector({required String model}) async {
     final row = await customSelect(
       'SELECT COUNT(*) AS cnt FROM tracks t '
-      'LEFT JOIN track_vectors v ON v.track_id = t.id AND v.model = ? '
+      'LEFT JOIN track_vectors v ON v.track_id = t.id '
+      "AND v.model = ? AND v.kind = 'audio' "
       'WHERE t.missing_at IS NULL AND v.track_id IS NULL',
       variables: [Variable.withString(model)],
       readsFrom: {tracks},
@@ -133,10 +134,22 @@ class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
     );
   }
 
-  /// 池口径唯一收口：存活 ∩ 无该 model 向量 ∩ 向量失败 <3。
+  /// 清空一类表征向量（磁贴 × 删除 = 内容级删除；重跑补全即重算）。
+  /// [kind]：'audio' = 歌曲表征（按生效模型过滤）/ 'lyrics' = 歌词表征。
+  /// 行删除触发 track_vectors 相关流的常规刷新。
+  Future<int> clearVectors({required String kind, String? model}) {
+    return (delete(trackVectors)..where((v) {
+      final kindExp = v.kind.equals(kind);
+      final modelExp =
+          model == null ? const Constant(true) : v.model.equals(model);
+      return kindExp & modelExp;
+    })).go();
+  }
+
+  /// 池口径唯一收口：存活 ∩ 无该 model 音频向量 ∩ 向量失败 <3。
   String _poolSelect(String projection, {String tail = ''}) =>
       '$projection FROM tracks t LEFT JOIN track_vectors v '
-      'ON v.track_id = t.id AND v.model = ? '
+      "ON v.track_id = t.id AND v.model = ? AND v.kind = 'audio' "
       'WHERE t.missing_at IS NULL AND v.track_id IS NULL '
       'AND t.vector_attempts < 3 $tail';
 

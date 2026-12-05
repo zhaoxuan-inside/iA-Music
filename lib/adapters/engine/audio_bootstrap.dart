@@ -14,13 +14,16 @@ import 'package:just_audio_background/just_audio_background.dart';
 Future<void>? _future;
 
 /// 幂等启动；多次调用共享同一个 future。
-Future<void> ensureAudioService() => _future ??= _init();
+Future<void> ensureAudioService({
+  void Function(String source, Object error)? onError,
+}) =>
+    _future ??= _init(onError);
 
 /// 播放引擎等待后台服务绑定的上限：内部（JustAudioBackground.init）自带
 /// 10s 超时 + 异常兜底，正常总会在此之前返回；此上限只兜内部链路卡死。
 const Duration kAudioServiceBind = Duration(seconds: 12);
 
-Future<void> _init() async {
+Future<void> _init(void Function(String source, Object error)? onError) async {
   try {
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.hardstone.iamusic.channel.audio',
@@ -29,11 +32,13 @@ Future<void> _init() async {
     ).timeout(const Duration(seconds: 10));
   } on Object catch (e) {
     debugPrint('audio_service init failed: $e');
+    onError?.call('后台播放初始化', e);
   }
   try {
     final session = await AudioSession.instance;
     await session.configure(AudioSessionConfiguration.music());
   } on Object catch (e) {
     debugPrint('audio_session configure failed: $e');
+    onError?.call('音频会话配置', e);
   }
 }

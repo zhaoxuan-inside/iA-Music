@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.0.5 封面风格预览 · 纯饱和色 + 字符 Logo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #141416;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 28px 12px 60px;
+  }
+  body.dark {
+    --canvas: #000000;
+    --panel: #161616;
+    --text-hi: rgba(255,255,255,.92);
+    --text-mid: rgba(255,255,255,.55);
+    --text-low: rgba(255,255,255,.35);
+    --hairline: rgba(255,255,255,.12);
+    --hairline-strong: rgba(255,255,255,.32);
+    --accent: #F1006E;
+  }
+  body.light {
+    --canvas: #ffffff;
+    --panel: #f4f4f4;
+    --text-hi: rgba(0,0,0,.90);
+    --text-mid: rgba(0,0,0,.55);
+    --text-low: rgba(0,0,0,.35);
+    --hairline: rgba(0,0,0,.10);
+    --hairline-strong: rgba(0,0,0,.28);
+    --accent: #F1006E;
+  }
+
+  #device {
+    width: 412px;
+    background: var(--canvas);
+    color: var(--text-hi);
+    padding: 22px 20px 80px;
+    transition: background .25s, color .25s;
+    border: 1px solid var(--hairline);
+  }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+  }
+  .kicker {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  h1 {
+    font-size: 36px;
+    font-weight: 300;
+    letter-spacing: -0.5px;
+    margin: 2px 0 4px;
+  }
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-mid);
+    line-height: 1.5;
+    margin-bottom: 20px;
+  }
+
+  #modeToggle {
+    display: inline-flex;
+    border: 1px solid var(--hairline-strong);
+  }
+  #modeToggle button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-mid);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 5px 12px;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  #modeToggle button.on {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    color: var(--text-mid);
+    text-transform: uppercase;
+    margin: 26px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  /* ── 自由格点磁贴墙（2 列，gap 8px，完全对齐 1.0.5 歌曲处理页）── */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .tile {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 1 / 1;
+  }
+  .tile.wide {
+    grid-column: span 2;
+    aspect-ratio: 2 / 1;
+  }
+
+  /* 1.0.5 _processCoverFace 精确排版参数 */
+  .t-watermark {
+    position: absolute;
+    right: -8%;
+    bottom: -8%;
+    font-weight: 700;
+    line-height: 1;
+    color: #ffffff;
+    opacity: 0.28;
+    pointer-events: none;
+  }
+  .t-kicker {
+    position: absolute;
+    left: 12px;
+    top: 10px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    color: #ffffff;
+    opacity: 0.72;
+  }
+  .t-logo {
+    position: absolute;
+    left: 14px;
+    top: 20%;
+    font-size: 44px;
+    font-weight: 300;
+    line-height: 1;
+    color: #ffffff;
+  }
+  .t-title {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    font-size: 21px;
+    font-weight: 300;
+    line-height: 1.15;
+    letter-spacing: 1px;
+    color: #ffffff;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  /* ── 歌曲 / 专辑兜底封面（1.0.5 同源风格）── */
+  .album-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .album-card .art {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 1 / 1;
+  }
+  .album-card .art-wm {
+    position: absolute;
+    right: -8%;
+    bottom: -8%;
+    font-size: 112px;
+    font-weight: 700;
+    line-height: 1;
+    color: #ffffff;
+    opacity: 0.28;
+  }
+  .album-card .art-logo {
+    position: absolute;
+    left: 14px;
+    top: 18%;
+    font-size: 48px;
+    font-weight: 300;
+    line-height: 1;
+    color: #ffffff;
+  }
+  .album-card .a-title { font-size: 14px; margin-top: 8px; color: var(--text-hi); }
+  .album-card .a-sub { font-size: 12.5px; color: var(--text-low); }
+
+  /* ── 列表 40px 缩略图 ── */
+  .track-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .track-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+  }
+  .thumb-sm {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px;
+    font-weight: 300;
+    color: #ffffff;
+  }
+  .track-meta .name { font-size: 14.5px; color: var(--text-hi); }
+  .track-meta .artist { font-size: 12px; color: var(--text-low); margin-top: 2px; }
+</style>
+</head>
+<body class="dark">
+<div id="device">
+  <div class="topbar">
+    <span class="kicker">1.0.5 STYLE DEMO</span>
+    <div id="modeToggle">
+      <button class="on" onclick="setMode('dark', this)">黑夜</button>
+      <button onclick="setMode('light', this)">白天</button>
+    </div>
+  </div>
+  <h1>1.0.5 封面风格</h1>
+  <div class="subtitle">纯饱和色底 · 右下 0.28 出血大水印 · 左上 kicker + 44px Logo · 左下 21px 细体标题</div>
+
+  <div class="section-title">1.0.5 原版 · 歌曲处理页面</div>
+  <div class="grid" id="processGrid"></div>
+
+  <div class="section-title">应用到 · 歌单页面</div>
+  <div class="grid" id="playlistGrid"></div>
+
+  <div class="section-title">应用到 · 插件页面</div>
+  <div class="grid" id="pluginGrid"></div>
+
+  <div class="section-title">应用到 · 专辑 / 歌曲兜底封面</div>
+  <div class="album-grid" id="albumGrid"></div>
+
+  <div class="section-title">应用到 · 列表 40px 缩略图</div>
+  <div class="track-list" id="trackList"></div>
+</div>
+
+<script>
+function playlistSymbol(title) {
+  const g = title.toLowerCase();
+  if (g.includes('喜欢') || g.includes('fav') || g.includes('love')) return '♥';
+  if (g.includes('最近') || g.includes('历史') || g.includes('recent')) return '↺';
+  if (g.includes('夜') || g.includes('night') || g.includes('chill')) return '☾';
+  if (g.includes('电台') || g.includes('radio')) return '◉';
+  return '♫';
+}
+
+const processTiles = [
+  { title: '提取', color: '#FA6800', kicker: 'TASK 01', logo: '⊕', wm: '⊕', span: 'wide' },
+  { title: '歌名', color: '#1BA1E2', kicker: 'TASK 02', logo: '♪', wm: '♪', span: '' },
+  { title: '歌词', color: '#AA00FF', kicker: 'TASK 03', logo: '≡', wm: '≡', span: '' },
+  { title: '封面', color: '#00ABA9', kicker: 'TASK 04', logo: '▣', wm: '▣', span: '' },
+  { title: '歌手', color: '#F472D0', kicker: 'TASK 05', logo: '◎', wm: '◎', span: '' },
+  { title: '专辑', color: '#6A00FF', kicker: 'TASK 06', logo: '⊙', wm: '⊙', span: '' },
+  { title: '音轨', color: '#60A917', kicker: 'TASK 07', logo: '#', wm: '#', span: '' },
+  { title: '歌词表征', color: '#B4009E', kicker: 'TASK 08', logo: '≈', wm: '≈', span: '' },
+  { title: '歌曲表征', color: '#647687', kicker: 'TASK 09', logo: '∴', wm: '∴', span: '' },
+];
+
+const playlists = [
+  { title: '深夜电台', color: '#1BA1E2', kicker: 'PLAYLIST 01', span: '' },
+  { title: 'Lo-Fi Chill', color: '#A200FF', kicker: 'PLAYLIST 02', span: '' },
+  { title: '我喜欢的音乐', color: '#F1006E', kicker: 'PLAYLIST 03', span: 'wide' },
+];
+
+const plugins = [
+  { title: 'Bilibili', color: '#FB7299', kicker: 'PLUGIN', logo: '▶', wm: '▶' },
+  { title: 'YouTube', color: '#E62117', kicker: 'PLUGIN', logo: '▷', wm: '▷' },
+  { title: 'Audius', color: '#9C4DFF', kicker: 'PLUGIN', logo: '◈', wm: '◈' },
+  { title: 'LibriVox', color: '#00897B', kicker: 'PLUGIN', logo: '§', wm: '§' },
+];
+
+const albums = [
+  { title: 'Night Drive', sub: 'Synthwave Collection', color: '#00ABA9' },
+  { title: '星辰大海', sub: '独立音乐人合集', color: '#FA6800' },
+];
+
+const tracks = [
+  { title: '晴天', artist: '周杰伦', color: '#1BA1E2' },
+  { title: 'Midnight City', artist: 'M83', color: '#D80073' },
+  { title: 'Acoustic Sessions', artist: 'Indie Folk', color: '#60A917' },
+];
+
+function renderTile(item) {
+  const logo = item.logo || playlistSymbol(item.title);
+  const wm = item.wm || logo;
+  const wmSize = Math.round(182 * 0.62); // side * 0.62
+  return `
+    <div class="tile ${item.span || ''}" style="background:${item.color};">
+      <div class="t-watermark" style="font-size:${wmSize}px;">${wm}</div>
+      <div class="t-kicker">${item.kicker}</div>
+      <div class="t-logo">${logo}</div>
+      <div class="t-title">${item.title}</div>
+    </div>
+  `;
+}
+
+function renderAll() {
+  document.getElementById('processGrid').innerHTML = processTiles.map(renderTile).join('');
+  document.getElementById('playlistGrid').innerHTML = playlists.map(renderTile).join('');
+  document.getElementById('pluginGrid').innerHTML = plugins.map(renderTile).join('');
+
+  document.getElementById('albumGrid').innerHTML = albums.map(a => {
+    const ch = a.title.trim() ? [...a.title.trim()][0].toUpperCase() : '♪';
+    return `
+      <div class="album-card">
+        <div class="art" style="background:${a.color};">
+          <div class="art-wm">${ch}</div>
+          <div class="art-logo">${ch}</div>
+        </div>
+        <div class="a-title">${a.title}</div>
+        <div class="a-sub">${a.sub}</div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('trackList').innerHTML = tracks.map(t => {
+    const ch = t.title.trim() ? [...t.title.trim()][0].toUpperCase() : '♪';
+    return `
+      <div class="track-row">
+        <div class="thumb-sm" style="background:${t.color};">${ch}</div>
+        <div class="track-meta">
+          <div class="name">${t.title}</div>
+          <div class="artist">${t.artist}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function setMode(mode, btn) {
+  document.body.className = mode;
+  document.querySelectorAll('#modeToggle button').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+}
+
+renderAll();
+</script>
+</body>
+</html>

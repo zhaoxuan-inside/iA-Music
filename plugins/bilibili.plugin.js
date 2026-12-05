@@ -2,7 +2,7 @@
 {
   "id": "app.iamusic.bilibili",
   "name": "B 站音频源",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 1,
   "capabilities": ["source"],
   "author": "iA-Music",
@@ -319,6 +319,13 @@ async function search(q, opts) {
 
 async function resolve(url) {
   var bvid = bvidOf(url);
+  if (!bvid && /b23\.tv\//.test(url)) {
+    // 短链：跟随跳转，从最终地址里取 BV 号（宿主 IA.fetch 回传最终 url）
+    try {
+      var short = await IA.fetch({ url: url, headers: { 'User-Agent': CFG.ua, 'Referer': CFG.referer } });
+      bvid = bvidOf(short.url || '');
+    } catch (_) { /* 短链取不到也走下面的明确报错 */ }
+  }
   if (!bvid) {
     throw new Error('不是有效的 B 站视频链接：' + url);
   }

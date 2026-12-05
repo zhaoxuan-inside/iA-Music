@@ -19,5 +19,8 @@ Future<void> main() async {
   runApp(UncontrolledProviderScope(container: container, child: const IaApp()));
 
   // 后台播放 / 锁屏 / 耳机键：AndroidX Media3 + audio_service（异步就绪）。
-  unawaited(ensureAudioService());
+  unawaited(ensureAudioService(
+    onError: (source, e) =>
+        container.read(diagnosticsProvider.notifier).record(source, e),
+  ));
 }

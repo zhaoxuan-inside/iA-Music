@@ -42,7 +42,7 @@
 
 | # | 需求 | 状态 |
 |---|---|---|
-| D1 | V8 单 ABI 打包，不兼容旧机型 | ✅ 1.0.6+41 `dist/iA-Music-v8-1.0.6.apk`（47MB + sha256） |
+| D1 | V8 单 ABI 打包，不兼容旧机型 | ✅ 0.1.8+43 `dist/iA-Music-v8-0.1.8.apk`（47MB + sha256） |
 | D2 | GRADLE_USER_HOME 共享盘 ENAMETOOLONG | ✅ 迁本机 `~/DevEnv/70_UserCache/gradle`，env.sh 已改正本并入库 |
 
 ## ⬜ 未实现 / 待排期（明确的缺口）

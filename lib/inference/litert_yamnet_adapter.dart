@@ -20,10 +20,17 @@ import '../domain/ports/embedding_port.dart';
 class LitertYamnetAdapter implements EmbeddingPort {
   /// [resolveModel] 返回当前模型文件绝对路径（null = 未就绪）；
   /// 模型文件管理在 data 层 ModelStore，由组合根注入回调。
-  const LitertYamnetAdapter({required Future<String?> Function() resolveModel})
-      : _resolveModel = resolveModel;
+  /// [onUnavailable] 端口级不可用的原因回调（组合根接诊断）——泛化
+  /// null 返回曾让真机排障失明：日志只见「端口不可用」，看不见是
+  /// 模型没就绪还是原生装载失败。
+  const LitertYamnetAdapter(
+      {required Future<String?> Function() resolveModel,
+      void Function(String reason)? onUnavailable})
+      : _resolveModel = resolveModel,
+        _onUnavailable = onUnavailable;
 
   final Future<String?> Function() _resolveModel;
+  final void Function(String reason)? _onUnavailable;
 
   static const MethodChannel _channel = MethodChannel('ia_music/embedding');
 
@@ -35,6 +42,7 @@ class LitertYamnetAdapter implements EmbeddingPort {
       final modelPath = await _resolveModel();
       if (modelPath == null) {
         // 模型未就绪（未下载/下载失败）：端口级不可用
+        _onUnavailable?.call('模型文件未就绪（出位/下载失败）');
         return null;
       }
       try {
@@ -44,24 +52,29 @@ class LitertYamnetAdapter implements EmbeddingPort {
           'maxSeconds': seconds,
         });
         if (vec == null || vec.isEmpty) {
+          _onUnavailable?.call('原生返回空向量');
           return null;
         }
         final values = [for (final v in vec) (v as num).toDouble()];
         if (values.length != kEmbeddingDim) {
+          _onUnavailable?.call('输出维度不符：${values.length} ≠ $kEmbeddingDim');
           return null;
         }
         return AudioEmbedding(
             model: kEmbeddingModel, dim: kEmbeddingDim, vector: values);
       } on MissingPluginException {
         // 原生侧未注册（Windows 测试宿主等）：端口级不可用
+        _onUnavailable?.call('原生通道未注册');
         return null;
       } on PlatformException catch (e) {
         if (e.code == 'model') {
           // 模型加载/签名自检失败：端口级不可用
+          _onUnavailable?.call('模型装载失败：${e.message ?? e.code}');
           return null;
         }
         rethrow; // 曲目级失败（解码/推理），调用方记账重试
-      } on Object {
+      } on Object catch (e) {
+        _onUnavailable?.call('推理异常：$e');
         return null;
       }
     });

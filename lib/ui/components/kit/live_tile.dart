@@ -1,108 +1,240 @@
-/// 全局磁贴框架：三档尺寸（小 1×1 / 长 2×1 / 大 2×2 unit）+ 双面换面
-/// （小片翻转 / 长大片上下滚动，可定住）+ 自定义底色 + **长按 3s 进入
-/// 全局编辑模式**（定住开关于右上角 / 四角拖拽逐级改尺寸 / 点磁贴开色板
-/// 换底色 / 完成退出）。
+/// 全局磁贴框架（v2 自由格点）：
 ///
-/// 页面提供 [TileSpec] 列表（双面内容 + 默认形态），[TileWall] 负责贪心
-/// 排布（行优先占格，不跳格）、编辑态编排与配置持久化接线。
+/// * **封面页统一**：渐变底 + 主图形 + 右下角大号首字水印（插件页口径，
+///   经 [tileCoverFace] 共享；各墙可自带专属封面覆盖）。
+/// * **多封面**：[TileSpec.covers] ≥2 时按周期轮转（换面动效分型：
+///   小正方形绕纵轴反转 / 长宽片上下滑动）；数据面（按形状带取内容）在
+///   轮转序列末位按周期换出。
+/// * **点击进详情**（歌曲磁贴即播放页）；长按 ~500ms 页面菜单照旧。
+/// * **长按 3s 进编辑**：全墙轻微抖动；**自由缩放**——四角=横纵同改、
+///   左右边=只改横、上下边=只改纵，格点吸附；**拖磁贴本体换位**；
+///   右上 ×=删除磁贴（各墙映射到内容级删除）；点磁贴内部=换底色；
+///   点空白/完成退出。磁贴间禁重叠、保间隔；挤压/落位走 spring 曲线
+///   （水面磁贴手感，非线性）。
+/// * 编辑拖拽用**立即受理识别器**（pointer-down 即赢竞技场）——页面
+///   ListView 的纵向滚动 18px 滑距即受理，普通拖拽上滑会被滚走。
+///
+/// 页面提供 [TileSpec] 列表；[TileWall] 负责贪心排布（锚点优先）、编辑
+/// 编排与配置持久化（tiles.v2）。
 library;
 
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/design_tokens.dart';
 import '../../../state/tile_config.dart';
-import '../../motion/wp_motion.dart';
 
-/// 三参信息面构建器升格为四参签名（长/大档差异化数据的桥接）。
-Widget? Function(BuildContext, double, Color, TileSize)? _lift(
-        Widget? Function(BuildContext, double, Color)? f) =>
-    f == null ? null : (ctx, side, onColor, _) => f(ctx, side, onColor);
+/// 磁贴面构建器（封面页/数据页共用；side = 磁贴边长 px）。
+typedef TileFaceBuilder = Widget Function(
+    BuildContext context, double side, Color onColor);
 
-/// 磁贴规格（页面注册面；faces 按 side 构建以便内容自适应尺寸）。
+/// 封面底色的外观模式适配（1.0.5 规范：保持纯饱和色）。
+Color tileFaceColor(Color base) => base;
+
+/// 封面底色上的高对比前景色（极亮底用深黑，其余用纯白）。
+Color tileFaceOnColor(Color faceBg) =>
+    faceBg.computeLuminance() > 0.72 ? const Color(0xE6000000) : Colors.white;
+
+/// 统一封面页（1.0.5 歌曲处理页风格：纯饱和色 + 简洁语义字符 Logo）：
+/// 纯饱和色底 + 右下角 0.28 出血大水印 + 左上 kicker 与 44px 主字符 Logo
+/// + 左下 21px 细体标题。
+class TileCoverFace extends StatelessWidget {
+  const TileCoverFace({
+    required this.title,
+    this.color,
+    this.logo,
+    this.glyph,
+    this.kicker,
+    this.watermark,
+    this.onColor,
+    super.key,
+  });
+
+  final String title;
+  final Color? color;
+
+  /// 简洁语义字符 logo（如 `≡`、`∴`、`♥`、`▶`）；缺省回退 `♪`。
+  final String? logo;
+  final IconData? glyph;
+  final String? kicker;
+  final String? watermark;
+  final Color? onColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth;
+      final h = box.maxHeight;
+      final minSide = math.min(w, h);
+      final bg = tileFaceColor(color ?? const Color(0xFF2B2B2B));
+      final on = onColor ?? tileFaceOnColor(bg);
+      final sym = logo ?? '♪';
+      final mark = watermark ?? sym;
+      final showKicker = kicker != null && minSide >= 110;
+      final logoSize = minSide < 110 ? 28.0 : 44.0;
+      final titleSize = minSide < 110 ? 13.0 : 21.0;
+
+      return ClipRect(
+        child: Container(
+          color: bg,
+          child: Stack(
+            children: [
+              // 右下角出血大字符水印（0.28 透明度，1.0.5 规范）
+              Positioned(
+                right: -minSide * 0.08,
+                bottom: -minSide * 0.08,
+                child: Text(
+                  mark,
+                  style: TextStyle(
+                    fontSize: minSide * 0.62,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: on.withValues(alpha: 0.28),
+                  ),
+                ),
+              ),
+              // 左上角 kicker（可选）
+              if (showKicker)
+                Positioned(
+                  left: 12,
+                  top: 10,
+                  child: Text(
+                    kicker!,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 2,
+                      color: on.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ),
+              // 左上主字符 logo（44px 细体，图形兜底）
+              Positioned(
+                left: 14,
+                top: showKicker ? h * 0.20 : 14,
+                child: glyph != null
+                    ? Icon(glyph, size: logoSize, color: on)
+                    : Text(
+                        sym,
+                        style: TextStyle(
+                          fontSize: logoSize,
+                          height: 1,
+                          fontWeight: FontWeight.w300,
+                          color: on,
+                        ),
+                      ),
+              ),
+              // 左下名称（21px 细体，身份锚定）
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 10,
+                child: Text(
+                  title,
+                  maxLines: h < 110 ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: titleSize,
+                    height: 1.15,
+                    fontWeight: FontWeight.w300,
+                    letterSpacing: 1,
+                    color: on,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// 磁贴规格（页面注册面）。
 class TileSpec {
   const TileSpec({
     required this.tileId,
-    required this.defaultSize,
+    this.defaultW = 1,
+    this.defaultH = 1,
     required this.defaultColor,
-    this.defaultPinned = false,
-    required this.cover,
+    required this.covers,
     this.name,
     this.infoWide,
+    this.infoTall,
     this.infoLarge,
     this.onTap,
     this.onLongPress,
+    this.onDelete,
   });
 
   final String tileId;
-  final TileSize defaultSize;
+
+  /// 默认形状（自由格点；1×1 小 / 2×1 长 / 2×2 大）。
+  final int defaultW;
+  final int defaultH;
 
   /// 默认底色（被用户自定义色覆盖）。
   final Color defaultColor;
 
-  /// 定住默认（true = 不自动翻转，内容面常显）。
-  final bool defaultPinned;
+  /// 封面面（≥1；≥2 时按周期轮转，换面动效按形状带分型）。
+  final List<TileFaceBuilder> covers;
 
-  /// 封面面（恒显的主识别面）；onColor = 底色上的前景色（自定义底色
-  /// 黑白皆可读）；size = 当前档位（小/长/大——内容按档位自适应）。
-  final Widget? Function(
-      BuildContext, double side, Color onColor, TileSize size) cover;
+  /// 数据面（按形状带取内容）：小=1×1 / 宽=2×1 / 竖=1×2 / 大=2×2；
+  /// 缺档回退（大→宽/竖→小，竖→宽→小）。null = 无数据面（不参与换出）。
+  final TileFaceBuilder? name;
+  final TileFaceBuilder? infoWide;
+  final TileFaceBuilder? infoTall;
+  final TileFaceBuilder? infoLarge;
 
-  /// 铭牌面（null = 单面磁贴，不参与翻转，编辑态不显定住钮）。
-  final Widget? Function(
-      BuildContext, double side, Color onColor, TileSize size)? name;
-
-  /// 长方形档的差异化数据面（缺省回退 [name]）——每个磁贴允许绑定
-  /// 三份数据，对应 小正方形/长方形/大正方形 三档要显示的信息。
-  final Widget? Function(BuildContext ctx, double side, Color onColor)?
-      infoWide;
-
-  /// 大正方形档的差异化数据面（缺省回退 [infoWide] → [name]）。
-  final Widget? Function(BuildContext ctx, double side, Color onColor)?
-      infoLarge;
-
+  /// 点击 = 详情页（歌曲磁贴即播放页）。
   final VoidCallback? onTap;
 
   /// 页面级短长按菜单（~500ms 触发）。与 3s 编辑长按共存：满 3s 时若菜单
   /// 已被本磁贴打开，框架收掉它再进编辑——两种长按语义不互相吞。
   final VoidCallback? onLongPress;
+
+  /// 编辑态右上 ×：内容级删除（卸载插件 / 删除歌单 / 清理处理数据…）。
+  /// null = 不显 ×。破坏性动作由实现方自行确认。
+  final Future<void> Function()? onDelete;
 }
 
-/// 编辑模式下四角拖拽的尺寸步进：累计外向拖距每 56px 一级，**每次事件至
-/// 多 ±1 级**（不跳级），一次手势内可连续走两级；两端夹取。
-TileSize stepTileSize(TileSize gestureCurrent, TileSize dragStart,
-    double outwardDeltaPx) {
-  const levelPx = 56.0;
-  final target = (dragStart.index +
-          (outwardDeltaPx / levelPx).floor())
-      .clamp(0, TileSize.values.length - 1);
-  if (target > gestureCurrent.index) {
-    return TileSize.values[gestureCurrent.index + 1];
-  }
-  if (target < gestureCurrent.index) {
-    return TileSize.values[gestureCurrent.index - 1];
-  }
-  return gestureCurrent;
+/// 单磁贴的排布形状（打包输入：显式配置 ∪ 页面默认）。
+class TileShape {
+  const TileShape(this.tileId, this.w, this.h, this.ax, this.ay);
+  final String tileId;
+  final int w;
+  final int h;
+
+  /// 锚点坐标（unit 格左上角；null = 未定位）。
+  final int? ax;
+  final int? ay;
 }
 
-/// 单磁贴的排布结果（贪心行优先占格，不跳格）。
+/// 单磁贴的排布结果。
 class TilePlacement {
-  const TilePlacement(this.index, this.col, this.row, this.wUnits, this.hUnits);
+  const TilePlacement(this.index, this.tileId, this.x, this.y, this.w, this.h);
   final int index;
-  final int col;
-  final int row;
-  final int wUnits;
-  final int hUnits;
+  final String tileId;
+  final int x;
+  final int y;
+  final int w;
+  final int h;
 }
 
-/// 贪心排布（纯函数）：按规格顺序在 columns×∞ 网格里找第一个放得下的
-/// 位置——顺序即排版语言，编辑改尺寸后自然回流。
-List<TilePlacement> packTiles(List<TileSize> sizes, int columns) {
+/// 贪心排布：**锚点优先**（有效且空则落锚点），其余按规格顺序行优先
+/// 首个放得下的位置（不跳格）——顺序即排版语言，缩放/换位后自然回流。
+/// [priorityTileId] 非空时优先落位该磁贴，确保拖拽中的磁贴始终抢占目标格。
+List<TilePlacement> packTiles(List<TileShape> shapes, int columns,
+    {String? priorityTileId}) {
   final occupied = <int, Set<int>>{}; // row → cols
   bool fits(int row, int col, int w, int h) {
+    if (col < 0 || row < 0 || w > columns) {
+      return false;
+    }
     for (var r = row; r < row + h; r++) {
       for (var c = col; c < col + w; c++) {
         if (c >= columns) {
@@ -124,45 +256,216 @@ List<TilePlacement> packTiles(List<TileSize> sizes, int columns) {
     }
   }
 
-  final out = <TilePlacement>[];
-  for (final s in sizes) {
-    final w = s == TileSize.small ? 1 : 2;
-    final h = s == TileSize.large ? 2 : 1;
+  void unoccupy(int row, int col, int w, int h) {
+    for (var r = row; r < row + h; r++) {
+      for (var c = col; c < col + w; c++) {
+        occupied[r]?.remove(c);
+      }
+    }
+  }
+
+  final placed = <String, TilePlacement>{};
+  TilePlacement place(TileShape s, int x, int y) {
+    occupy(y, x, s.w, s.h);
+    final p = TilePlacement(placed.length, s.tileId, x, y, s.w, s.h);
+    placed[s.tileId] = p;
+    return p;
+  }
+
+  final ordered = priorityTileId == null
+      ? shapes
+      : [
+          for (final s in shapes)
+            if (s.tileId == priorityTileId) s,
+          for (final s in shapes)
+            if (s.tileId != priorityTileId) s,
+        ];
+
+  for (final s in ordered) {
+    // 锚点优先：坐标有效且整块放得下 → 直落（换位/缩放的磁贴保持在手）
+    if (s.ax != null &&
+        s.ay != null &&
+        fits(s.ay!, s.ax!, s.w, s.h)) {
+      place(s, s.ax!, s.ay!);
+      continue;
+    }
     var row = 0;
-    var placed = false;
-    while (!placed) {
-      for (var col = 0; col < columns; col++) {
-        if (fits(row, col, w, h)) {
-          occupy(row, col, w, h);
-          out.add(TilePlacement(out.length, col, row, w, h));
-          placed = true;
+    var done = false;
+    while (!done) {
+      for (var col = 0; col <= columns - s.w; col++) {
+        if (fits(row, col, s.w, s.h)) {
+          place(s, col, row);
+          done = true;
           break;
         }
       }
-      if (!placed) {
+      if (!done) {
         row++;
       }
     }
   }
-  return out;
+
+  // 重力上浮紧致：从上到下让每个非拖拽磁贴尽可能向上浮动，消除空行与悬空空洞
+  final byPos = placed.values.toList()
+    ..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
+  for (final p in byPos) {
+    if (p.tileId == priorityTileId) {
+      continue;
+    }
+    unoccupy(p.y, p.x, p.w, p.h);
+    var ny = p.y;
+    while (ny > 0 && fits(ny - 1, p.x, p.w, p.h)) {
+      ny--;
+    }
+    occupy(ny, p.x, p.w, p.h);
+    if (ny != p.y) {
+      placed[p.tileId] =
+          TilePlacement(p.index, p.tileId, p.x, ny, p.w, p.h);
+    }
+  }
+
+  // 输出保持输入顺序（ FeatherIn 槽位与轮转封顶按墙内顺序）
+  return [
+    for (final s in shapes) placed[s.tileId]!,
+  ];
 }
 
-/// 磁贴墙：全局编辑模式 + 贪心排布 + 每磁贴翻转/定住/底色。
+/// 量化回面积不变式形状（w/h ∈ {1,2}，带方向滞回：缩只需内拖 0.35 格，扩只需外拖 0.35 格）。
+TileItemConfig _resizeFromGrip({
+  required TileItemConfig start,
+  required String grip,
+  required double dx,
+  required double dy,
+  required double unit,
+  required int columns,
+}) {
+  var w = start.w!;
+  var h = start.h!;
+  var x = start.x ?? 0;
+  var y = start.y ?? 0;
+  int q2(double px, int startDim) => startDim >= 2
+      ? ((px / unit) <= 1.65 ? 1 : 2)
+      : ((px / unit) >= 1.35 ? 2 : 1);
+  switch (grip) {
+    case 'cornerBR':
+      w = q2(start.w! * unit + dx, start.w!);
+      h = q2(start.h! * unit + dy, start.h!);
+    case 'cornerTL':
+      w = q2(start.w! * unit - dx, start.w!);
+      h = q2(start.h! * unit - dy, start.h!);
+      x += start.w! - w;
+      y += start.h! - h;
+    case 'cornerTR':
+      w = q2(start.w! * unit + dx, start.w!);
+      h = q2(start.h! * unit - dy, start.h!);
+      y += start.h! - h;
+    case 'cornerBL':
+      w = q2(start.w! * unit - dx, start.w!);
+      h = q2(start.h! * unit + dy, start.h!);
+      x += start.w! - w;
+    case 'rightEdge':
+      w = q2(start.w! * unit + dx, start.w!);
+    case 'leftEdge':
+      w = q2(start.w! * unit - dx, start.w!);
+      x += start.w! - w;
+    case 'bottomEdge':
+      h = q2(start.h! * unit + dy, start.h!);
+    case 'topEdge':
+      h = q2(start.h! * unit - dy, start.h!);
+      y += start.h! - h;
+  }
+  x = x.clamp(0, columns - w);
+  y = math.max(0, y);
+  return TileItemConfig(w: w, h: h, x: x, y: y, colorArgb: start.colorArgb);
+}
+
+/// 编辑拖拽的**立即受理**识别器：pointer-down 即赢手势竞技场——磁贴
+/// 缩放/换位/删除/色板全由磁贴状态层按区域路由（与 HTML demo 的 DOM
+/// 命中同构）。页面 ListView 的纵向滚动 18px 滑距即受理，普通拖拽
+/// 上滑会被滚走，此识别器从根上杜绝。全局坐标透传，局部换算在状态层。
+class _EagerDragGestureRecognizer extends OneSequenceGestureRecognizer {
+  _EagerDragGestureRecognizer({
+    required Object debugOwner,
+    required this.onDown,
+    required this.onUpdate,
+    required this.onUp,
+    required this.onCancel,
+    this.canAccept,
+  }) : super(debugOwner: debugOwner);
+
+  final bool Function(PointerDownEvent down)? canAccept;
+  final void Function(PointerDownEvent down) onDown;
+  final void Function(DragUpdateDetails d) onUpdate;
+  final void Function(Offset global, bool moved) onUp;
+  final VoidCallback onCancel;
+
+  Offset? _global;
+  bool _moved = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (canAccept != null && !canAccept!(event)) {
+      resolve(GestureDisposition.rejected);
+      return;
+    }
+    startTrackingPointer(event.pointer, event.transform);
+    _global = event.position;
+    _moved = false;
+    onDown(event);
+    resolve(GestureDisposition.accepted); // 立即受理：滚动抢不走
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && _global != null) {
+      final d = event.position - _global!;
+      _global = event.position;
+      if (d.distance > 6) {
+        _moved = true;
+      }
+      onUpdate(DragUpdateDetails(delta: d, globalPosition: event.position));
+    } else if (event is PointerUpEvent) {
+      final g = _global ?? event.position;
+      _global = null;
+      stopTrackingPointer(event.pointer);
+      onUp(g, _moved);
+    } else if (event is PointerCancelEvent) {
+      _global = null;
+      stopTrackingPointer(event.pointer);
+      onCancel();
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  String get debugDescription => 'eager drag (tile edit)';
+}
+
+/// 磁贴墙：全局编辑模式 + 贪心排布 + 多封面轮转 + 内容级删除。
 class TileWall extends ConsumerStatefulWidget {
   const TileWall({
     required this.pageId,
     required this.specs,
-    this.unitColumns = 2,
     this.spacing = 8,
+    this.unitColumns = 2,
+    this.editable = true,
     super.key,
   });
 
   final String pageId;
   final List<TileSpec> specs;
 
-  /// 每行 unit 数（小磁贴的横向格数；长=2 格，大=2×2 格）。
-  final int unitColumns;
+  /// 间距。
   final double spacing;
+
+  /// unit 列数（**面积不变式**：2 列网格——两小占满一行、2 小=1 长、
+  /// 2 长=1 大；垂直长条 1×2 为第四形态）。
+  final int unitColumns;
+
+  /// 是否允许长按 3s 进入编辑模式（默认 true；false 时保留统一样式与轮转动效，禁用编辑交互）。
+  final bool editable;
 
   @override
   ConsumerState<TileWall> createState() => _TileWallState();
@@ -171,47 +474,168 @@ class TileWall extends ConsumerStatefulWidget {
 class _TileWallState extends ConsumerState<TileWall> {
   bool _editing = false;
 
+  /// 拖拽中的几何草稿（同步生效不等待落盘——跟手；松手一次性落 v2）。
+  final Map<String, TileItemConfig> _draft = {};
+
+  /// 落盘串行链（并发 patch 读旧快照会互相覆盖）。
+  Future<void> _writeChain = Future.value();
+
+  /// 当前被拖拽的磁贴（自身过渡时长取零，跟手 1:1 移动；邻居走 spring）。
+  String? _dragTileId;
+  Offset? _dragStartPos;
+  Offset _dragPixelDelta = Offset.zero;
+
+  /// 墙级边缘容差拖拽状态（接住落在磁贴外缘 spacing 缝隙里的缩放手势）。
+  final GlobalKey _stackKey = GlobalKey();
+  String? _slopTileId;
+  String? _slopGrip;
+  TileItemConfig? _slopStart;
+  Offset _slopDelta = Offset.zero;
+  List<TilePlacement> _lastPlacements = const [];
+  int _lastColumns = 2;
+  double _lastUnit = 100;
+  Map<String, TileItemConfig> _lastPageCfg = const {};
+
+  ({String tileId, String grip, TileItemConfig start})? _hitEdgeSlop(
+      Offset global) {
+    final box = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) {
+      return null;
+    }
+    final local = box.globalToLocal(global);
+    final step = _lastUnit + widget.spacing;
+    const slop = 14.0;
+    for (var i = 0; i < _lastPlacements.length; i++) {
+      final pl = _lastPlacements[i];
+      final left = pl.x * step;
+      final top = pl.y * step;
+      final width = pl.w * _lastUnit + (pl.w - 1) * widget.spacing;
+      final height = pl.h * _lastUnit + (pl.h - 1) * widget.spacing;
+      final rect = Rect.fromLTWH(left, top, width, height);
+      if (rect.contains(local) || !rect.inflate(slop).contains(local)) {
+        continue;
+      }
+      final dxLeft = local.dx - rect.left;
+      final dxRight = local.dx - rect.right;
+      final dyTop = local.dy - rect.top;
+      final dyBottom = local.dy - rect.bottom;
+      String? grip;
+      if (dyBottom >= 0 && dyBottom <= slop) {
+        grip = 'bottomEdge';
+      } else if (dyTop <= 0 && dyTop >= -slop) {
+        grip = 'topEdge';
+      } else if (dxRight >= 0 && dxRight <= slop) {
+        grip = 'rightEdge';
+      } else if (dxLeft <= 0 && dxLeft >= -slop) {
+        grip = 'leftEdge';
+      }
+      if (grip == null) {
+        continue;
+      }
+      final cfg = _draft[pl.tileId] ?? _lastPageCfg[pl.tileId];
+      return (
+        tileId: pl.tileId,
+        grip: grip,
+        start: TileItemConfig(
+          w: pl.w,
+          h: pl.h,
+          x: pl.x,
+          y: pl.y,
+          colorArgb: cfg?.colorArgb,
+        ),
+      );
+    }
+    return null;
+  }
+
   void _enterEdit() {
     if (!_editing) {
       setState(() => _editing = true);
     }
   }
 
-  Future<void> _patch(String tileId,
-      {TileSize? size, int? colorArgb, bool? pinned}) async {
-    await setTileConfig(ref,
-        pageId: widget.pageId,
-        tileId: tileId,
-        size: size,
-        colorArgb: colorArgb,
-        pinned: pinned);
+  void _exitEdit() {
+    if (_editing) {
+      setState(() => _editing = false);
+    }
+  }
+
+  void _draftGeometry(String tileId, TileItemConfig g) {
+    final cur = _draft[tileId];
+    if (cur == null ||
+        cur.w != g.w ||
+        cur.h != g.h ||
+        cur.x != g.x ||
+        cur.y != g.y) {
+      setState(() => _draft[tileId] = g);
+    }
+  }
+
+  void _commitGeometry(String tileId) {
+    final g = _draft[tileId];
+    if (g == null) {
+      return;
+    }
+    _writeChain = _writeChain.then((_) async {
+      await setTileConfig(ref,
+          pageId: widget.pageId,
+          tileId: tileId,
+          w: g.w,
+          h: g.h,
+          x: g.x,
+          y: g.y);
+    });
+  }
+
+  void _patchColor(String tileId, int? argb) {
+    _writeChain = _writeChain.then((_) async {
+      await setTileConfig(ref, pageId: widget.pageId, tileId: tileId, colorArgb: argb);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final config = ref.watch(tileConfigProvider).value ?? const {};
     final pageCfg = config[widget.pageId] ?? const {};
+    // 落盘已追平的草稿剪除（此后回退页面默认时不再被旧草稿遮蔽）。
+    _draft.removeWhere((id, g) {
+      final c = pageCfg[id];
+      return c != null &&
+          c.w == g.w &&
+          c.h == g.h &&
+          c.x == g.x &&
+          c.y == g.y;
+    });
 
     return LayoutBuilder(builder: (context, box) {
-      // 最小 unit 自适应：请求列数在窄屏放不下（unit < 120px）→ 自动降列
-      // ——手机上 4 列墙降到 2 列（unit≈174px），内容不再溢出。
-      var columns = widget.unitColumns;
-      while (columns > 1 &&
-          (box.maxWidth - widget.spacing * (columns - 1)) / columns < 120) {
-        columns--;
-      }
+      // 面积不变式：2 列网格（两小占满一行；2 小=1 长；2 长=1 大）。
+      final columns = widget.unitColumns.clamp(2, 4);
       final unit = (box.maxWidth - widget.spacing * (columns - 1)) / columns;
-      final sizes = [
-        for (final spec in widget.specs)
-          pageCfg[spec.tileId]?.size ?? spec.defaultSize,
+
+      TileItemConfig geomOf(TileSpec s) =>
+          _draft[s.tileId] ?? pageCfg[s.tileId] ?? const TileItemConfig();
+
+      final shapes = [
+        for (final s in widget.specs)
+          TileShape(
+            s.tileId,
+            geomOf(s).w ?? s.defaultW,
+            geomOf(s).h ?? s.defaultH,
+            geomOf(s).x,
+            geomOf(s).y,
+          ),
       ];
-      final placements = packTiles(sizes, columns);
+      final placements =
+          packTiles(shapes, columns, priorityTileId: _dragTileId);
+      _lastPlacements = placements;
+      _lastColumns = columns;
+      _lastUnit = unit;
+      _lastPageCfg = pageCfg;
       var maxRow = 0;
       for (final pl in placements) {
-        maxRow = math.max(maxRow, pl.row + pl.hUnits);
+        maxRow = math.max(maxRow, pl.y + pl.h);
       }
-      final wallHeight =
-          maxRow * unit + (maxRow - 1) * widget.spacing;
+      final wallHeight = maxRow * unit + (maxRow - 1) * widget.spacing;
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,12 +644,14 @@ class _TileWallState extends ConsumerState<TileWall> {
             Padding(
               padding: const EdgeInsets.only(bottom: IaSpacing.m),
               child: Row(children: [
-                Text('编辑中 · 拖边/角换档 · 点磁贴换底色',
-                    style:
-                        TextStyle(fontSize: 12.5, color: IaColors.textMid)),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                      '编辑中 · 拖角/边缩放 · 拖磁贴换位 · 点磁贴换底色 · 点空白退出',
+                      style: TextStyle(
+                          fontSize: 12.5, color: IaColors.textMid)),
+                ),
                 GestureDetector(
-                  onTap: () => setState(() => _editing = false),
+                  onTap: _exitEdit,
                   child: Text('完成',
                       style: TextStyle(
                           fontSize: 14,
@@ -237,63 +663,234 @@ class _TileWallState extends ConsumerState<TileWall> {
               ]),
             ),
           SizedBox(
-            height: wallHeight,
-            child: Stack(
-              children: [
-                for (var i = 0; i < widget.specs.length; i++)
-                  Positioned(
-                    left: placements[i].col * (unit + widget.spacing),
-                    top: placements[i].row * (unit + widget.spacing),
-                    child: SizedBox(
-                      width: placements[i].wUnits * unit +
-                          (placements[i].wUnits - 1) * widget.spacing,
-                      height: placements[i].hUnits * unit +
-                          (placements[i].hUnits - 1) * widget.spacing,
-                      child: _LiveTile(
-                        pageId: widget.pageId,
-                        index: i,
-                        spec: widget.specs[i],
-                        size: sizes[i],
-                        item: pageCfg[widget.specs[i].tileId],
-                        editing: _editing,
-                        onEnterEdit: _enterEdit,
-                        onPatch: _patch,
+            height: math.max(wallHeight, 0),
+            child: RawGestureDetector(
+              behavior: HitTestBehavior.translucent,
+              gestures: _editing
+                  ? {
+                      _EagerDragGestureRecognizer:
+                          GestureRecognizerFactoryWithHandlers<
+                              _EagerDragGestureRecognizer>(
+                        () => _EagerDragGestureRecognizer(
+                          debugOwner: 'wall:${widget.pageId}',
+                          canAccept: (down) {
+                            final hit = _hitEdgeSlop(down.position);
+                            if (hit == null) {
+                              return false;
+                            }
+                            _slopTileId = hit.tileId;
+                            _slopGrip = hit.grip;
+                            _slopStart = hit.start;
+                            _slopDelta = Offset.zero;
+                            return true;
+                          },
+                          onDown: (_) {},
+                          onUpdate: (d) {
+                            final id = _slopTileId;
+                            final grip = _slopGrip;
+                            final start = _slopStart;
+                            if (id == null || grip == null || start == null) {
+                              return;
+                            }
+                            _slopDelta += d.delta;
+                            final next = _resizeFromGrip(
+                              start: start,
+                              grip: grip,
+                              dx: _slopDelta.dx,
+                              dy: _slopDelta.dy,
+                              unit: _lastUnit,
+                              columns: _lastColumns,
+                            );
+                            if (next.w != start.w ||
+                                next.h != start.h ||
+                                next.x != start.x ||
+                                next.y != start.y) {
+                              _draftGeometry(id, next);
+                            }
+                          },
+                          onUp: (_, _) {
+                            final id = _slopTileId;
+                            _slopTileId = null;
+                            _slopGrip = null;
+                            _slopStart = null;
+                            _slopDelta = Offset.zero;
+                            if (id != null) {
+                              _commitGeometry(id);
+                            }
+                          },
+                          onCancel: () {
+                            _slopTileId = null;
+                            _slopGrip = null;
+                            _slopStart = null;
+                            _slopDelta = Offset.zero;
+                          },
+                        ),
+                        (_) {},
                       ),
-                    ),
-                  ),
-              ],
+                    }
+                  : const {},
+              child: GestureDetector(
+                // 点空白退出编辑（translucent：空白区命中本层，磁贴自吞）
+                onTap: _editing ? _exitEdit : null,
+                behavior: HitTestBehavior.translucent,
+                child: Stack(
+                  key: _stackKey,
+                  children: [
+                  for (var i = 0; i < widget.specs.length; i++)
+                    if (widget.specs[i].tileId != _dragTileId)
+                      _buildTile(
+                        context,
+                        i,
+                        placements.firstWhere(
+                            (p) => p.tileId == widget.specs[i].tileId),
+                        geomOf(widget.specs[i]),
+                        bandOf(
+                          placements
+                              .firstWhere(
+                                  (p) => p.tileId == widget.specs[i].tileId)
+                              .w,
+                          placements
+                              .firstWhere(
+                                  (p) => p.tileId == widget.specs[i].tileId)
+                              .h,
+                        ),
+                        columns,
+                        unit,
+                      ),
+                  for (var i = 0; i < widget.specs.length; i++)
+                    if (widget.specs[i].tileId == _dragTileId)
+                      _buildTile(
+                        context,
+                        i,
+                        placements.firstWhere(
+                            (p) => p.tileId == widget.specs[i].tileId),
+                        geomOf(widget.specs[i]),
+                        bandOf(
+                          placements
+                              .firstWhere(
+                                  (p) => p.tileId == widget.specs[i].tileId)
+                              .w,
+                          placements
+                              .firstWhere(
+                                  (p) => p.tileId == widget.specs[i].tileId)
+                              .h,
+                        ),
+                        columns,
+                        unit,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
       );
     });
   }
+
+  Widget _buildTile(BuildContext context, int i, TilePlacement pl,
+      TileItemConfig geom, TileBand band, int columns, double unit) {
+    final spec = widget.specs[i];
+    final isDragging = _dragTileId == spec.tileId;
+    final step = unit + widget.spacing;
+    final left = isDragging && _dragStartPos != null
+        ? (_dragStartPos!.dx + _dragPixelDelta.dx)
+            .clamp(0.0, (columns - pl.w) * step)
+        : pl.x * step;
+    final top = isDragging && _dragStartPos != null
+        ? math.max(0.0, _dragStartPos!.dy + _dragPixelDelta.dy)
+        : pl.y * step;
+    return AnimatedPositioned(
+      key: ValueKey('${widget.pageId}-${spec.tileId}'),
+      duration: isDragging
+          ? Duration.zero
+          : const Duration(milliseconds: 420),
+      curve: const Cubic(0.34, 1.22, 0.42, 1), // 轻微过冲：水面磁贴手感
+      left: left,
+      top: top,
+      width: pl.w * unit + (pl.w - 1) * widget.spacing,
+      height: pl.h * unit + (pl.h - 1) * widget.spacing,
+      child: _LiveTile(
+        pageId: widget.pageId,
+        index: i,
+        spec: spec,
+        band: band,
+        // 已解析几何（缺省回填 spec 默认）——拖拽步进以实态为基
+        geom: TileItemConfig(
+            w: pl.w,
+            h: pl.h,
+            x: pl.x,
+            y: pl.y,
+            colorArgb: geom.colorArgb),
+        columns: columns,
+        unit: unit,
+        spacing: widget.spacing,
+        editable: widget.editable,
+        editing: widget.editable && _editing,
+        onEnterEdit: _enterEdit,
+        onGeometryDraft: (g) => _draftGeometry(spec.tileId, g),
+        onGeometryCommit: () => _commitGeometry(spec.tileId),
+        onDragActive: (active) {
+          setState(() {
+            if (active) {
+              _dragTileId = spec.tileId;
+              _dragStartPos = Offset(pl.x * step, pl.y * step);
+              _dragPixelDelta = Offset.zero;
+            } else {
+              _dragTileId = null;
+              _dragStartPos = null;
+              _dragPixelDelta = Offset.zero;
+            }
+          });
+        },
+        onDragPixelDelta: (delta) {
+          setState(() => _dragPixelDelta = delta);
+        },
+        onPatchColor: (argb) => _patchColor(spec.tileId, argb),
+      ),
+    );
+  }
 }
 
-/// 单磁贴：双面随机翻转（可定住）+ 编辑态角柄/定住钮/色板入口。
+/// 单磁贴：多封面轮转 + 数据面换出 + 编辑态（隐形缩放/换位/删除/色板）。
 class _LiveTile extends ConsumerStatefulWidget {
   const _LiveTile({
     required this.pageId,
     required this.spec,
     required this.index,
-    required this.size,
-    required this.item,
+    required this.band,
+    required this.geom,
+    required this.columns,
+    required this.unit,
+    required this.spacing,
+    required this.editable,
     required this.editing,
     required this.onEnterEdit,
-    required this.onPatch,
+    required this.onGeometryDraft,
+    required this.onGeometryCommit,
+    required this.onDragActive,
+    required this.onDragPixelDelta,
+    required this.onPatchColor,
   });
 
   final String pageId;
 
-  /// 翻转错峰槽位（墙内顺序）。
+  /// 轮转错峰槽位（墙内顺序）。
   final int index;
   final TileSpec spec;
-  final TileSize size;
-  final TileItemConfig? item;
+  final TileBand band;
+  final TileItemConfig geom;
+  final int columns;
+  final double unit;
+  final double spacing;
+  final bool editable;
   final bool editing;
   final VoidCallback onEnterEdit;
-  final Future<void> Function(String tileId,
-      {TileSize? size, int? colorArgb, bool? pinned}) onPatch;
+  final void Function(TileItemConfig g) onGeometryDraft;
+  final VoidCallback onGeometryCommit;
+  final void Function(bool active) onDragActive;
+  final void Function(Offset delta) onDragPixelDelta;
+  final void Function(int? argb) onPatchColor;
 
   @override
   ConsumerState<_LiveTile> createState() => _LiveTileState();
@@ -310,11 +907,21 @@ class _LiveTileState extends ConsumerState<_LiveTile>
   late final AnimationController _wobble =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
 
+  /// 编辑拖拽路由态：按下时判定的区域 + 起始几何 + 累计位移。
+  String? _region; // 'del' | 角/边 grip | 'body'
+  TileItemConfig? _dragStart;
+  Offset? _downLocal;
+  Offset _dragDelta = Offset.zero; // 手柄拖拽累计位移（跟手量化用）
+  RenderBox? _box;
+
   @override
   void didUpdateWidget(_LiveTile old) {
     super.didUpdateWidget(old);
     if (widget.editing != old.editing) {
       widget.editing ? _wobble.repeat() : _wobble.stop();
+      if (!widget.editing) {
+        _region = null;
+      }
     }
   }
 
@@ -331,7 +938,7 @@ class _LiveTileState extends ConsumerState<_LiveTile>
   }
 
   Color get _bg {
-    final custom = widget.item?.colorArgb;
+    final custom = widget.geom.colorArgb;
     if (custom != null) {
       return Color(custom);
     }
@@ -341,59 +948,147 @@ class _LiveTileState extends ConsumerState<_LiveTile>
   Color get _onBg =>
       _bg.computeLuminance() > 0.5 ? const Color(0xE6000000) : IaColors.onAccent;
 
+  // ── 编辑拖拽路由（单一立即受理识别器，区域判定在磁贴内） ──────────
+
+  void _onDragDown(PointerDownEvent down) {
+    _box = context.findRenderObject() as RenderBox?;
+    _downLocal = _box?.globalToLocal(down.position);
+    _dragStart = widget.geom;
+    _dragDelta = Offset.zero;
+    final size = _box?.size ?? Size.zero;
+    final grip = _gripAt(_downLocal ?? Offset.zero, size);
+    _region = grip;
+    if (grip == 'body') {
+      widget.onDragActive(true);
+    }
+  }
+
+  /// 区域判定：×（右上 34×34）→ 角（42×42）→ 边（32 宽）→ 本体。
+  String? _gripAt(Offset local, Size size) {
+    const del = 34.0, corner = 42.0, edge = 32.0;
+    if (local.dx >= size.width - del && local.dy <= del) {
+      return 'del';
+    }
+    final cl = local.dx < corner && local.dy < corner;
+    final cr = local.dx > size.width - corner && local.dy < corner;
+    final bl = local.dx < corner && local.dy > size.height - corner;
+    final br = local.dx > size.width - corner && local.dy > size.height - corner;
+    if (cl) return 'cornerTL';
+    if (cr) return 'cornerTR';
+    if (bl) return 'cornerBL';
+    if (br) return 'cornerBR';
+    final inX = local.dx > corner && local.dx < size.width - corner;
+    final inY = local.dy > corner && local.dy < size.height - corner;
+    if (local.dy < edge && inX) return 'topEdge';
+    if (local.dy > size.height - edge && inX) return 'bottomEdge';
+    if (local.dx < edge && inY) return 'leftEdge';
+    if (local.dx > size.width - edge && inY) return 'rightEdge';
+    return 'body';
+  }
+
+  void _onDragUpdate(DragUpdateDetails d) {
+    final start = _dragStart;
+    final grip = _region;
+    if (!widget.editing || start == null || grip == null) {
+      return;
+    }
+    _dragDelta += d.delta;
+    final dx = _dragDelta.dx, dy = _dragDelta.dy;
+    if (grip == 'body') {
+      // 1:1 跟手像素偏移 + 实时更新目标格触发邻居回流
+      widget.onDragPixelDelta(_dragDelta);
+      final step = widget.unit + widget.spacing;
+      final x = (start.x ?? 0) + (dx / step).round();
+      final y = (start.y ?? 0) + (dy / step).round();
+      widget.onGeometryDraft(
+        TileItemConfig(
+          w: start.w,
+          h: start.h,
+          x: x.clamp(0, widget.columns - start.w!),
+          y: math.max(0, y),
+          colorArgb: start.colorArgb,
+        ),
+      );
+      return;
+    }
+    if (grip == 'del') {
+      return; // 删除在松手时执行
+    }
+    // 自由缩放：角=横纵同改 · 左右边=横 · 上下边=纵（unit 量化 + 锚边
+    // 固定）——全程从起始几何 + 累计位移直接推导（无步进重置，无棘轮）。
+    // 量化回**面积不变式形状**：w/h ∈ {1,2}——
+    // 1×1 小 / 2×1 长 / 1×2 垂直 / 2×2 大，四种形态互转。
+    final next = _resizeFromGrip(
+      start: start,
+      grip: grip,
+      dx: dx,
+      dy: dy,
+      unit: widget.unit,
+      columns: widget.columns,
+    );
+    if (next.w != start.w ||
+        next.h != start.h ||
+        next.x != start.x ||
+        next.y != start.y) {
+      widget.onGeometryDraft(next);
+    }
+  }
+
+  void _onDragUp(Offset global, bool moved) {
+    final grip = _region;
+    _region = null;
+    if (!widget.editing) {
+      return;
+    }
+    if (grip == 'del') {
+      _dragStart = null;
+      widget.spec.onDelete?.call();
+      return;
+    }
+    if (grip == 'body') {
+      widget.onDragActive(false);
+      widget.onGeometryCommit();
+      if (!moved) {
+        _openColorSheet(context); // 编辑态点磁贴本体 = 换底色（原功能保留）
+      }
+      return;
+    }
+    _dragStart = null;
+    widget.onGeometryCommit(); // 缩放：草稿终值落 v2
+  }
+
+  void _onDragCancel() {
+    if (_region == 'body') {
+      widget.onDragActive(false);
+    }
+    _region = null;
+    _dragStart = null;
+    _dragDelta = Offset.zero;
+  }
+
   @override
   Widget build(BuildContext context) {
     final spec = widget.spec;
-
     return LayoutBuilder(builder: (context, box) {
       final faceSide = box.maxWidth;
-      final cover = KeyedSubtree(
-          key: const ValueKey('face-cover'),
-          child: Container(
-              color: _bg,
-              child: spec.cover(context, faceSide, _onBg, widget.size)));
-      // 数据面按档位取：小 = name；长 = infoWide ?? name；大 =
-      // infoLarge ?? infoWide ?? name——三份数据绑定的取用点。
-      final infoBuilder = switch (widget.size) {
-        TileSize.large =>
-          _lift(spec.infoLarge) ?? _lift(spec.infoWide) ?? spec.name,
-        TileSize.wide => _lift(spec.infoWide) ?? spec.name,
-        TileSize.small => spec.name,
+      // 数据面按形状带取：小 = name；宽 = infoWide ?? name；
+      // 竖 = infoTall ?? infoWide ?? name；大 = infoLarge ?? infoWide ?? infoTall ?? name。
+      final dataBuilder = switch (widget.band) {
+        TileBand.large =>
+          spec.infoLarge ?? spec.infoWide ?? spec.infoTall ?? spec.name,
+        TileBand.wide => spec.infoWide ?? spec.name,
+        TileBand.tall => spec.infoTall ?? spec.infoWide ?? spec.name,
+        TileBand.small => spec.name,
       };
-      final nameFace = infoBuilder == null
-          ? null
-          : KeyedSubtree(
-              key: const ValueKey('face-name'),
-              child: Container(
-                  color: _bg,
-                  child: infoBuilder(
-                      context, faceSide, _onBg, widget.size)));
-      // 换面动效按档位分型：小磁贴绕纵轴翻转（WP8 live tile 招牌）；
-      // 长/大磁贴**不翻转**——大块面翻转透视过烈，改上下滚动换面
-      // （SlideTile，节奏同翻转）。定住/编辑态/单面磁贴恒显封面面。
-      final canSwap = nameFace != null &&
-          !(widget.item?.pinned ?? spec.defaultPinned) &&
-          !widget.editing;
-      final Widget body;
-      if (!canSwap) {
-        body = cover;
-      } else if (widget.size == TileSize.small) {
-        body = FlipTile(
-          index: widget.index,
-          back: nameFace,
-          child: cover,
-        );
-      } else {
-        body = SlideTile(
-          index: widget.index,
-          back: nameFace,
-          child: cover,
-        );
-      }
+      final faces = <Widget>[
+        for (final c in spec.covers)
+          ColoredBox(color: _bg, child: c(context, faceSide, _onBg)),
+        if (dataBuilder != null)
+          ColoredBox(color: _bg, child: dataBuilder(context, faceSide, _onBg)),
+      ];
 
-      // 编辑态：磁贴轻微缩小 + 持续小幅抖动；手柄全部隐形（四点 +
-      // 左/右/下三边），拖拽逐级三档互转。
-      final content = widget.editing
+      // 编辑态：轻微抖动（水面漂浮感）+ 缩小同档
+      final Widget body = widget.editing
           ? AnimatedBuilder(
               animation: _wobble,
               builder: (_, child) {
@@ -403,23 +1098,45 @@ class _LiveTileState extends ConsumerState<_LiveTile>
                   alignment: Alignment.center,
                   transform: Matrix4.identity()
                     ..rotateZ(angle)
-                    ..scaleByDouble(0.96, 0.96, 1.0, 1.0),
+                    ..scaleByDouble(0.975, 0.975, 1.0, 1.0),
                   child: child,
                 );
               },
-              child: body,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _FaceCycle(
+                    index: widget.index,
+                    faces: faces,
+                    w: widget.geom.w ?? 1,
+                    h: widget.geom.h ?? 1,
+                    frozen: true,
+                  ),
+                ],
+              ),
             )
-          : body;
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                _FaceCycle(
+                  index: widget.index,
+                  faces: faces,
+                  w: widget.geom.w ?? 1,
+                  h: widget.geom.h ?? 1,
+                ),
+              ],
+            );
 
-      // 编辑态：隐形手柄 + 右上定住钮 + 点按开色板；常态：长按 3s 进编辑 + onTap
-      return Stack(
-        children: [
-          Positioned.fill(
-            // 3s 持守计时走 Raw Listener（不进手势竞技场）：短长按菜单
-            // （~500ms，页面级）与编辑长按（3s）互不吞——满 3s 时若菜单
-            // 已被本磁贴打开，先收掉它再进编辑。
-            child: Listener(
+      final content = widget.editing
+          ? body // 编辑态：抖动 body（拖拽路由层在 Stack 上层接管）
+          : Listener(
+              // 3s 持守计时走 Raw Listener（不进手势竞技场）：短长按菜单
+              // （~500ms，页面级）与编辑长按（3s）互不吞——满 3s 时若菜单
+              // 已被本磁贴打开，先收掉它再进编辑。
               onPointerDown: (d) {
+                if (!widget.editable) {
+                  return;
+                }
                 _holdOrigin = d.position;
                 _menuOpenedInHold = false;
                 _editHoldTimer?.cancel();
@@ -440,93 +1157,79 @@ class _LiveTileState extends ConsumerState<_LiveTile>
                 }
               },
               onPointerUp: (_) => _abortHold(),
-              onPointerCancel: (_) => _abortHold(),
+              // PointerCancel 不作为取消条件：菜单路由弹出（500ms 长按
+              // 菜单被本磁贴打开）会向命中目标派发 cancel——那是「收菜单
+              // 再进编辑」设计路径的前半段，误杀 3s 计时会让带菜单磁贴
+              // 永远进不了编辑。滚动类取消必有先行 move>24px（上面已挡）。
+              onPointerCancel: (_) {},
               child: InkWell(
-                key: ValueKey('${widget.pageId}-tile-${spec.tileId}'),
-                onTap: widget.editing
-                    ? () => _openColorSheet(context)
-                    : spec.onTap,
-                onLongPress: widget.editing || spec.onLongPress == null
+                onTap: spec.onTap,
+                onLongPress: spec.onLongPress == null
                     ? null
                     : () {
                         _menuOpenedInHold = true;
                         spec.onLongPress!();
                       },
-                child: content,
+                child: body,
+              ),
+            );
+
+      return Stack(
+        children: [
+          Positioned.fill(
+            // 编辑/常态两态互斥挂载，共用同一 tile key（测试与调试锚点）
+            // 底色已内嵌到各面 ColoredBox 中，3D 翻转时不再留下一块静止底板。
+            child: KeyedSubtree(
+                key: ValueKey('${widget.pageId}-tile-${spec.tileId}'),
+                child: content),
+          ),
+          // 编辑态整体路由层：立即受理识别器（区域判定见上）
+          if (widget.editing)
+            Positioned.fill(
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: {
+                  _EagerDragGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                          _EagerDragGestureRecognizer>(
+                    () => _EagerDragGestureRecognizer(
+                        debugOwner: '${widget.pageId}:${spec.tileId}',
+                        onDown: _onDragDown,
+                        onUpdate: _onDragUpdate,
+                        onUp: _onDragUp,
+                        onCancel: _onDragCancel),
+                    (_) {},
+                  ),
+                },
+                child: const SizedBox.expand(),
               ),
             ),
-          ),
-          if (widget.editing) ...[
-            // 右上角：定住开关（定住 = 不自动随机翻转；单面磁贴无翻转可定）
-            if (spec.name != null)
+          if (widget.editing)
+            // 右上 ×：删除磁贴（不可删磁贴置灰显示，点击无操作）
             Positioned(
               right: 4,
               top: 4,
-              child: GestureDetector(
-                onTap: () => widget.onPatch(spec.tileId,
-                    pinned: !(widget.item?.pinned ??
-                        spec.defaultPinned)),
+              child: IgnorePointer(
+                ignoring: true,
                 child: Container(
                   width: 30,
                   height: 30,
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
+                    color: Colors.black.withValues(
+                        alpha: spec.onDelete != null ? 0.45 : 0.20),
                     borderRadius: BorderRadius.circular(4),
                   ),
+                  alignment: Alignment.center,
                   child: Icon(
-                    (widget.item?.pinned ?? spec.defaultPinned)
-                        ? Icons.push_pin
-                        : Icons.push_pin_outlined,
+                    Icons.close,
                     size: 17,
-                    color: (widget.item?.pinned ?? spec.defaultPinned)
-                        ? Theme.of(context).extension<IaPalette>()!.accent
-                        : Colors.white,
+                    color: spec.onDelete != null
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.35),
                   ),
                 ),
               ),
             ),
-            // 隐形换档手柄：四个点（角）+ 左/右/下三个边——外拖升档、
-            // 内拖降档，三档互转不跳级；全部无可见标记。
-            Positioned(
-                left: 0, top: 0, bottom: 0, width: 22,
-                child: _ResizeHandle(grip: _Grip.leftEdge,
-                    onStartSize: widget.size,
-                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
-            Positioned(
-                right: 0, top: 0, bottom: 0, width: 22,
-                child: _ResizeHandle(grip: _Grip.rightEdge,
-                    onStartSize: widget.size,
-                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
-            Positioned(
-                left: 0, right: 0, bottom: 0, height: 22,
-                child: _ResizeHandle(grip: _Grip.bottomEdge,
-                    onStartSize: widget.size,
-                    onStep: (n) => widget.onPatch(spec.tileId, size: n))),
-            for (final corner in _Grip.values.where((g) => g.isCorner))
-              Positioned(
-                left: corner == _Grip.cornerTL || corner == _Grip.cornerBL
-                    ? 0
-                    : null,
-                right: corner == _Grip.cornerTR || corner == _Grip.cornerBR
-                    ? 0
-                    : null,
-                top: corner == _Grip.cornerTL || corner == _Grip.cornerTR
-                    ? 0
-                    : null,
-                bottom: corner == _Grip.cornerBL || corner == _Grip.cornerBR
-                    ? 0
-                    : null,
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: _ResizeHandle(
-                      grip: corner,
-                      onStartSize: widget.size,
-                      onStep: (next) =>
-                          widget.onPatch(spec.tileId, size: next)),
-                ),
-              ),
-          ],
         ],
       );
     });
@@ -564,7 +1267,7 @@ class _LiveTileState extends ConsumerState<_LiveTile>
                   GestureDetector(
                     onTap: () {
                       Navigator.of(sheetCtx).pop();
-                      widget.onPatch(widget.spec.tileId, colorArgb: argb);
+                      widget.onPatchColor(argb);
                     },
                     child: Column(
                       children: [
@@ -602,70 +1305,180 @@ class _LiveTileState extends ConsumerState<_LiveTile>
   }
 }
 
-/// 隐形换档手柄的落点：四个点（角）+ 左/右/下三个边（顶边留给页面滚动）。
-enum _Grip {
-  cornerTL,
-  cornerTR,
-  cornerBL,
-  cornerBR,
-  leftEdge,
-  rightEdge,
-  bottomEdge;
+/// 多封面轮转 + 数据面换出：faces = [封面…] + 数据面（可缺省）。
+/// **每片磁贴独立随机计数器**：换面后按随机间隔（3.2~8.4s）重排下一
+/// 次，相位互不相关。换面动效按形态分型（面积不变式口径）：
+/// 小正方形=每器随机二选一（绕纵轴水平反转 / 上下滚动）·
+/// 水平长方形(2×1)=上下滚动 · 垂直长方形(1×2)=水平滚动 ·
+/// 大正方形(2×2)=上下滚动。换面窗口 = [IaMotion.tileFlip] 620ms。
+/// [frozen] = 编辑态冻结在封面面（参与上限照旧）。
+class _FaceCycle extends StatefulWidget {
+  const _FaceCycle({
+    required this.index,
+    required this.faces,
+    required this.w,
+    required this.h,
+    this.frozen = false,
+  });
 
-  bool get isCorner =>
-      this == _Grip.cornerTL ||
-      this == _Grip.cornerTR ||
-      this == _Grip.cornerBL ||
-      this == _Grip.cornerBR;
-}
-
-/// 隐形换档手柄：外向拖距累计 → stepTileSize 逐级步进（每次事件至多
-/// ±1 级，一次手势可连续走两级；两端夹取）——小 ↔ 长 ↔ 大互转。
-/// 全部无可见标记；角柄投影取双向外向分量，边柄只看边向外法向。
-class _ResizeHandle extends StatefulWidget {
-  const _ResizeHandle(
-      {required this.grip, required this.onStartSize, required this.onStep});
-
-  final _Grip grip;
-  final TileSize onStartSize;
-  final void Function(TileSize next) onStep;
+  final int index;
+  final List<Widget> faces;
+  final int w;
+  final int h;
+  final bool frozen;
 
   @override
-  State<_ResizeHandle> createState() => _ResizeHandleState();
+  State<_FaceCycle> createState() => _FaceCycleState();
 }
 
-class _ResizeHandleState extends State<_ResizeHandle> {
-  late TileSize _current = widget.onStartSize;
-  double _outward = 0;
+class _FaceCycleState extends State<_FaceCycle>
+    with SingleTickerProviderStateMixin {
+  late final bool _animate =
+      widget.index < IaMotion.tileFlipMaxItems && widget.faces.length > 1;
+
+  late final AnimationController _swap =
+      AnimationController(vsync: this, duration: IaMotion.tileFlip)
+    ..addStatusListener((st) {
+      if (st == AnimationStatus.completed && _next != null) {
+        setState(() {
+          _i = _next!;
+          _next = null;
+        });
+      }
+    });
+
+  int _i = 0;
+  int? _next; // 换面目标面下标（620ms 窗口内有效）
+  String _motion = 'slideV'; // 本次换面动效（tick 时按形态/随机定）
+  final math.Random _rng = math.Random();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_animate && !widget.frozen) {
+      _schedule();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_FaceCycle old) {
+    super.didUpdateWidget(old);
+    if (widget.frozen != old.frozen) {
+      if (widget.frozen) {
+        _tick?.cancel();
+        setState(() {
+          _i = 0;
+          _next = null;
+        });
+      } else if (_animate) {
+        _schedule();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _swap.dispose();
+    super.dispose();
+  }
+
+  /// 独立随机计数器：换面后重排下一次（3.2~8.4s，逐片互不相关）。
+  void _schedule() {
+    _tick = Timer(Duration(milliseconds: 3200 + _rng.nextInt(5200)), () {
+      if (!mounted) {
+        return;
+      }
+      if (!widget.frozen && widget.faces.length > 1) {
+        final w = widget.w, h = widget.h;
+        _motion = (w < 2 && h < 2)
+            ? (_rng.nextBool() ? 'flip' : 'slideV') // 小片：随机二选一
+            : ((w < 2 && h >= 2) ? 'slideH' : 'slideV'); // 垂直=水平滚
+        setState(() => _next = (_i + 1) % widget.faces.length);
+        _swap.duration =
+            _motion == 'flip' ? IaMotion.tileFlip : IaMotion.tileSlide;
+        _swap.forward(from: 0);
+      }
+      _schedule();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanUpdate: (d) {
-        final dx = d.delta.dx;
-        final dy = d.delta.dy;
-        final outward = switch (widget.grip) {
-          _Grip.cornerBR => dx + dy,
-          _Grip.cornerTL => -dx - dy,
-          _Grip.cornerTR => dx - dy,
-          _Grip.cornerBL => -dx + dy,
-          _Grip.rightEdge => dx,
-          _Grip.leftEdge => -dx,
-          _Grip.bottomEdge => dy,
-        };
-        _outward += outward > 0 ? outward : outward * 0.5; // 内缩灵敏度减半
-        final next = stepTileSize(_current, widget.onStartSize, _outward);
-        if (next != _current) {
-          setState(() => _current = next);
-          widget.onStep(next);
+    if (!_animate) {
+      return widget.faces[_i.clamp(0, widget.faces.length - 1)];
+    }
+    if (widget.frozen) {
+      return widget.faces[0]; // 编辑态冻结封面面
+    }
+    return AnimatedBuilder(
+      animation: _swap,
+      builder: (context, _) {
+        final next = _next;
+        if (next == null) {
+          return widget.faces[_i % widget.faces.length]; // 停留段零开销
         }
+        final pp = Curves.easeInOutCubic.transform(_swap.value);
+        final cur = widget.faces[_i];
+        final inc = widget.faces[next];
+        if (_motion == 'flip') {
+          // Zune 风格绕纵轴 3D 翻转：前半程出面转至 90°，后半程入面自 -90° 转正。
+          final angle = pp * math.pi;
+          const mid = math.pi / 2;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (angle < mid)
+                Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.0016)
+                    ..rotateY(angle),
+                  child: cur,
+                )
+              else
+                Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.0016)
+                    ..rotateY(angle - math.pi),
+                  child: inc,
+                ),
+            ],
+          );
+        }
+        // Zune 风格整面推拉滚动：垂直长条=水平推拉（slideH）/ 其余=上下推拉。
+        final horizontal = _motion == 'slideH';
+        final extent = _extentPx(context, horizontal: horizontal);
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Transform.translate(
+                offset: horizontal
+                    ? Offset(-pp * extent, 0)
+                    : Offset(0, -pp * extent),
+                child: cur,
+              ),
+              Transform.translate(
+                offset: horizontal
+                    ? Offset((1 - pp) * extent, 0)
+                    : Offset(0, (1 - pp) * extent),
+                child: inc,
+              ),
+            ],
+          ),
+        );
       },
-      onPanEnd: (_) {
-        _outward = 0;
-        _current = widget.onStartSize; // 手势结束回起点（配置已是新尺寸）
-      },
-      child: const SizedBox.expand(),
     );
+  }
+
+  double _extentPx(BuildContext context, {required bool horizontal}) {
+    final box = context.findRenderObject();
+    if (box is RenderBox) {
+      return horizontal ? box.size.width : box.size.height;
+    }
+    return 200;
   }
 }
