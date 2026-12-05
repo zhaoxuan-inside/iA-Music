@@ -9,6 +9,9 @@ import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/collect_repository.dart';
+import 'package:ia_music/abstract/repository/playlist_repository.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/abstract/plugin_core/plugin_registry.dart';
@@ -126,7 +129,7 @@ void main() {
     registry = PluginRegistry(dir: pluginDir.path);
     runtime = FakeRuntime();
     sources = SourcePlugins(registry, runtime);
-    runner = CollectRunner(db, ScanService(db),
+    runner = CollectRunner(LibraryRepository(db), CollectRepository(db), PlaylistRepository(db), ScanService(LibraryRepository(db)),
         cacheDir: rootDir.path, sources: sources,
         onTaskError: (title, e, st) => taskErrors.add('$title: $e'),
         onTaskSoftError: (source, e) => softErrors.add('$source: $e'));

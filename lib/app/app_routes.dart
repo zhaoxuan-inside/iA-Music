@@ -16,11 +16,17 @@ import '../ui-service/detail/detail_page.dart';
 import '../ui-service/enrich/process_page.dart';
 import '../ui-base/layout/route.dart';
 import '../ui-service/library/track_edit_page.dart';
+import '../ui-service/music/music_menu.dart';
+import '../ui-service/play/now_playing/now_playing_page.dart';
 import '../ui-service/plugins/plugins_page.dart';
 import '../ui-service/search/search_page.dart';
+import '../ui-service/settings/directory_picker_page.dart';
 import '../ui-service/settings/log_page.dart';
+import '../ui-service/settings/storage_page.dart';
 
 export '../ui-service/detail/detail_page.dart' show DetailType;
+export '../ui-service/play/now_playing/now_playing_page.dart'
+    show openNowPlaying;
 
 /// 打开详情页（专辑/歌手/流派/歌单四型）。
 Future<void> openDetail(BuildContext context, DetailType type, String id) =>
@@ -62,3 +68,16 @@ Future<void> openProcess(BuildContext context) => Navigator.of(context)
 /// 打开系统统一日志页（所有失败错误原因收口于此）。
 Future<void> openLogs(BuildContext context) =>
     Navigator.of(context).push(zuneRoute<void>(builder: (_) => const LogPage()));
+
+/// 打开存储与曲库目录管理页。
+Future<void> openStorage(BuildContext context) => Navigator.of(context)
+    .push(zuneRoute<void>(builder: (_) => const StorageSubPage()));
+
+/// 打开音乐目录菜单页（全部艺人 / 专辑 / 歌单）。
+Future<void> openMusicMenu(BuildContext context) => Navigator.of(context)
+    .push(zuneRoute<void>(builder: (_) => const MusicMenuPage()));
+
+/// 打开目录选择器并返回选中路径。
+Future<String?> openDirectoryPicker(BuildContext context) =>
+    Navigator.of(context)
+        .push<String>(zuneRoute(builder: (_) => const DirectoryPickerPage()));

@@ -9,7 +9,7 @@ library;
 import '../../abstract/contracts/embedding_port.dart';
 import '../../abstract/contracts/fingerprint_port.dart';
 import '../../abstract/contracts/lyrics_port.dart';
-import '../../base/network/acoustid_client.dart';
+import '../../abstract/network/acoustid_gateway.dart';
 import '../../abstract/media/cover_chain.dart';
 import 'built_in_plugin.dart';
 import 'cover_plugin.dart';

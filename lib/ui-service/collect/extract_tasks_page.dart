@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import 'collect_state.dart';
-import '../enrich/process_detail_view.dart';
+import '../shared/process_detail_view.dart';
 import '../../ui-base/ui_kit.dart';
 
 ProcessTaskStatus _mapStatus(CollectStatusCol status) => switch (status) {

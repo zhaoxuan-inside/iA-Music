@@ -9,6 +9,8 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/abstract/models/errors.dart';
@@ -156,7 +158,7 @@ void main() {
             resolveModel: () async => 'ready',
             probeHook: () async => yamnet),
       );
-      return EnrichmentService(db, _NullLyrics(),
+      return EnrichmentService(LibraryRepository(db), VectorRepository(db), _NullLyrics(),
           cacheDir: '/tmp/ia_test_caps', capabilities: caps);
     }
 
@@ -171,7 +173,7 @@ void main() {
             resolveModel: () async => 'ready',
             probeHook: () async => true),
       );
-      final svc = EnrichmentService(db, _NullLyrics(),
+      final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _NullLyrics(),
           cacheDir: '/tmp/ia_test_caps', capabilities: caps);
       expect(await svc.enrichPending(), (0, 0));
       expect(port.searchCalls, 0, reason: '门在批次级短路，歌词端口不硬试');

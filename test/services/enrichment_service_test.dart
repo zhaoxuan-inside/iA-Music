@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
@@ -75,7 +77,7 @@ void main() {
           audioFormat: 'mp3',
         ),
     ]);
-    service = EnrichmentService(db, _FakeLyrics(), cacheDir: cacheDir.path);
+    service = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(), cacheDir: cacheDir.path);
   });
 
   Future<Track> trackByTitle(String title) async {
@@ -169,7 +171,7 @@ void main() {
           .add(utf8.encode('{"error":{"message":"invalid client key"}}'));
       await req.response.close();
     });
-    final svcFp = EnrichmentService(db, _FakeLyrics(),
+    final svcFp = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path,
         fingerprintPort: _FakeFpPort(),
         acoustid: AcoustidClient(
@@ -200,7 +202,7 @@ void main() {
           .add(utf8.encode('{"error":{"code":4,"message":"invalid API key"}}'));
       await req.response.close();
     });
-    final svcFp = EnrichmentService(db, _FakeLyrics(),
+    final svcFp = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path,
         fingerprintPort: _FakeFpPort(),
         acoustid: AcoustidClient(
@@ -224,7 +226,7 @@ void main() {
 
   test('向量轮：池推进 + vectorAt 落账（dim/model 落库）', () async {
     final port = _FakeEmbeddingPort();
-    final svc = EnrichmentService(db, _FakeLyrics(),
+    final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path, embeddingPort: port);
 
     final (ok, completed) = await svc.embedPending(limit: 20);
@@ -240,7 +242,7 @@ void main() {
   });
 
   test('向量轮：自定义模型 id 入账（换模型即换池，旧模型池不动）', () async {
-    final svc = EnrichmentService(db, _FakeLyrics(),
+    final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path, embeddingPort: _FakeEmbeddingPort());
 
     final (ok, completed) =
@@ -256,7 +258,7 @@ void main() {
 
   test('向量轮：曲目级失败记账留池（三败出池），不禁用端口', () async {
     final port = _FakeEmbeddingPort()..failAll = true;
-    final svc = EnrichmentService(db, _FakeLyrics(),
+    final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path, embeddingPort: port);
 
     for (var round = 1; round <= 3; round++) {
@@ -273,7 +275,7 @@ void main() {
 
   test('向量轮：端口级 null → 会话禁用，不消耗重试计数', () async {
     final port = _FakeEmbeddingPort()..returnNull = true;
-    final svc = EnrichmentService(db, _FakeLyrics(),
+    final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path, embeddingPort: port);
     final soft = <String>[];
 
@@ -309,7 +311,7 @@ void main() {
           '"tracks":[{"position":3,"title":"晴天"}]}]}]}]}]}'));
       await req.response.close();
     });
-    final svc = EnrichmentService(db, _FakeLyrics(),
+    final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _FakeLyrics(),
         cacheDir: cacheDir.path,
         fingerprintPort: _FakeFpPort(),
         acoustid: AcoustidClient(

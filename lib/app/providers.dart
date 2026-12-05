@@ -232,9 +232,13 @@ final collectRunnerProvider = FutureProvider<CollectRunner>((ref) async {
   final scan = ref.watch(scanServiceProvider);
   final dirs = await ref.watch(cacheDirsProvider.future);
   final sources = await ref.watch(sourcePluginsProvider.future);
-  return CollectRunner(ref.watch(dbProvider), scan,
-      cacheDir: dirs.lyrics,
-      sources: sources,
+  return CollectRunner(
+    ref.watch(libraryRepoProvider),
+    ref.watch(collectRepoProvider),
+    ref.watch(playlistRepoProvider),
+    scan,
+    cacheDir: dirs.lyrics,
+    sources: sources,
       // 单任务失败原因不再蒸发：错误原文进日志追踪（任务行另有 errorText）
       onTaskError: (title, e, st) => unawaited(
           ref.read(diagnosticsProvider.notifier).record('提取 · $title', e, st)),
@@ -265,13 +269,14 @@ final lyricsPipelineProvider = FutureProvider<LyricsPipeline>((ref) async {
 });
 
 final scanServiceProvider = Provider<ScanService>((ref) {
-  return ScanService(ref.watch(dbProvider));
+  return ScanService(ref.watch(libraryRepoProvider));
 });
 
 final playbackServiceProvider = Provider<PlaybackService>((ref) {
   final service = PlaybackService(
     engine: ref.watch(engineProvider),
-    db: ref.watch(dbProvider),
+    library: ref.watch(libraryRepoProvider),
+    playlists: ref.watch(playlistRepoProvider),
     settings: ref.watch(settingsServiceProvider),
     // 播放域故障不再蒸发：恢复/装载失败（冷启动播放钮无反应这类）进诊断
     onError: (source, e, [st]) => unawaited(
@@ -282,10 +287,10 @@ final playbackServiceProvider = Provider<PlaybackService>((ref) {
 });
 
 final rootWatcherProvider = Provider<RootWatcher>((ref) {
-  final db = ref.watch(dbProvider);
+  final library = ref.watch(libraryRepoProvider);
   final scan = ref.watch(scanServiceProvider);
   final watcher = RootWatcher(
-    db,
+    library,
     // 文件变更增量扫描：失败归属到扫描域日志（曾经是野错误漂进「未捕获」）
     (rootId, rootPath) {
       unawaited(() async {
@@ -456,7 +461,9 @@ final domainPluginsProvider = FutureProvider<DomainPlugins>((ref) async {
 final enrichmentServiceProvider = FutureProvider<EnrichmentService>((ref) async {
   final dirs = await ref.watch(cacheDirsProvider.future);
   final caps = await ref.watch(domainPluginsProvider.future);
-  return EnrichmentService(ref.watch(dbProvider),
+  return EnrichmentService(
+      ref.watch(libraryRepoProvider),
+      ref.watch(vectorRepoProvider),
       ref.watch(lyricSearchProvider),
       cacheDir: dirs.lyrics,
       nlp: const QueryNlp(),

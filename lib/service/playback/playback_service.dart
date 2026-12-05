@@ -11,28 +11,28 @@ library;
 
 import 'dart:async';
 
-import '../../base/storage/database.dart';
+import '../../abstract/contracts/engine_port.dart';
 import '../../abstract/models/playback.dart';
 import '../../abstract/models/track.dart';
-import '../../abstract/contracts/engine_port.dart';
+import '../../abstract/repository/library_repository.dart';
+import '../../abstract/repository/playlist_repository.dart';
 import '../../abstract/settings/settings_service.dart';
 
 class PlaybackService {
   PlaybackService({
     required EnginePort engine,
-    required IaDatabase db,
+    required LibraryRepository library,
+    required PlaylistRepository playlists,
     required SettingsService settings,
     this.onError,
   })  : _engine = engine,
-        _library = db.libraryDao,
-        _history = db.historyDao,
-        _playlists = db.playlistDao,
+        _library = library,
+        _playlists = playlists,
         _settings = settings;
 
   final EnginePort _engine;
-  final LibraryDao _library;
-  final HistoryDao _history;
-  final PlaylistDao _playlists;
+  final LibraryRepository _library;
+  final PlaylistRepository _playlists;
   final SettingsService _settings;
 
   /// 播放域故障上报（组合根接诊断）：装载/恢复失败不再静默蒸发。
@@ -85,7 +85,7 @@ class PlaybackService {
       }
     }
     // 历史修剪限制表无限增长（播放次数已在 tracks.plays 物化，不影响统计）。
-    unawaited(_history.prune());
+    unawaited(_library.pruneHistory());
     _emit();
   }
 
@@ -521,7 +521,7 @@ class PlaybackService {
 
   Future<void> _recordHistory(Track t, {required bool completed}) async {
     try {
-      await _history.record(t.id, completed: completed);
+      await _library.recordHistory(t.id, completed: completed);
     } on Object {
       // 历史失败不阻断播放
     }

@@ -1,30 +1,31 @@
-# iA-Music 架构宪章 v2
+# iA-Music 架构宪章 v3（5 层 + 组装根）
 
-v1 的病根是**边界与重复**：上帝组合根、UI 越层直调 DAO/adapter、四份歌词管线、
-手搓 revision 全量刷新。v2 的每一条规则都对应 v1 的一个病灶。
+v3 在 v2 去重纪律的基础上，按「越底层越通用、越上层越具体」与「业务域纵向隔离」重构为 **5 层 + `app/` 组装根**：
 
 ## 分层与依赖规则
 
 ```
 lib/
-  app/       组合根 + 壳 + 主题 + 路由。全仓库唯一允许 new 具体实现的地方。
-  domain/    实体 + Port 接口 + sealed ContractError。纯 Dart，禁 import Flutter。
-  data/      drift schema + 分域 DAO + repository。唯一持久层（底层能力域）。
-             兼管推理模型文件生命周期（ModelStore：在线下载/sha256 校验/
-             原子落盘/登记记账/丢失自愈）。
-  inference/ 模型推理（LiteRT/YAMNet 音频嵌入）。与 data 同级的底层能力域：
-             **只负责推理计算**——按调用方解析出的模型路径装载并计算，
-             不知模型存储与下载的存在；只依赖 domain（+flutter/外部包）；
-             被 app/ 装配、经构造注入被 services 消费。
-  services/  领域服务。可依赖 domain + data + Port；禁依赖 adapters/inference/ui/flutter。
-  adapters/  Port 的真实现（Media3/HTTP/安全存储）。只被 app/ 与 state/ 装配。
-  state/     Riverpod providers——服务与 UI 状态的唯一通道。
-  ui/        页面与组件。只准 import state + domain（+ l10n/theme）。
+  app/         组装根 + 全局壳（HubShell）+ 路由表（app_routes.dart）+ 主题装配 + 配置常量。
+               全仓库唯一允许 new base 具体实现的地方。
+  ui-service/  5. 业务 UI 层（按业务域纵向分目录，域间页面禁互相 import，跳转走 app_routes）。
+               每域自带页面与薄 Riverpod 状态胶水（*_state.dart）；shared/ 放跨业务共享接线件。
+  ui-base/     4. 基础 UI 层（纯展示/布局/手势/动效/ThemeExtension 设计令牌）。
+               零 service、零 abstract 仓储、零 base、零 Riverpod。
+  service/     3. 业务层（按业务域纵向隔离：playback/library/listen/enrich/collect/capabilities）。
+               纯 Dart，禁 Flutter / Riverpod / base/（通过 abstract/repository 访问数据）。
+  abstract/    2. 抽象层（纯业务实体 models、能力契约 contracts、仓储封装 repository、
+               通用媒体管线 media、插件内核 plugin_core、设置 settings）。
+  base/        1. 基础层（OS/硬件/三方库封装：audio/codec/ml/js/network/storage）。
+               无上层业务概念，禁 import service/ 或 ui-*/。
 ```
 
-依赖只能自上而下（ui → state → services → data/domain；adapters 与 inference
-实现 domain 的 Port，二者为并列的底层实现域）。
-**由 `test/architecture_test.dart` 强制**：违规 import 直接测试失败，不靠自觉。
+依赖方向严格受 **`test/architecture_test.dart`** 机器守卫强制：
+- `ui-service → service / abstract / ui-base`（禁 `base/`、禁 `drift/`）
+- `ui-base → Flutter UI`（禁 `base/`、`service/`、`ui-service/`、`riverpod`）
+- `service → abstract`（禁 `base/`、`flutter`、`riverpod`、`ui-*`）
+- `abstract → base`（禁 `service/`、`ui-*`、Flutter UI）
+- `base`（禁上层业务与 UI）
 
 ## UI 分层（ui/ 内部，同受守卫强制）
 

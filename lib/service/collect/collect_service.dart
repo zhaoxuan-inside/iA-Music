@@ -11,11 +11,11 @@ library;
 
 import 'dart:io';
 
-import 'package:drift/drift.dart';
-
-import '../../app/config/collect_config.dart';
-import '../../base/storage/database.dart';
 import '../../abstract/models/track.dart';
+import '../../abstract/repository/collect_repository.dart';
+import '../../abstract/repository/library_repository.dart';
+import '../../abstract/repository/playlist_repository.dart';
+import '../../app/config/collect_config.dart';
 import '../library/scan_service.dart';
 import 'download_guard.dart';
 import 'source_plugins.dart';
@@ -24,7 +24,9 @@ enum CollectPhase { idle, running }
 
 class CollectRunner {
   CollectRunner(
-    this._db,
+    this._library,
+    this._tasks,
+    this._playlists,
     this._scan, {
     required this.cacheDir,
     required this.sources,
@@ -32,7 +34,9 @@ class CollectRunner {
     this.onTaskSoftError,
   });
 
-  final IaDatabase _db;
+  final LibraryRepository _library;
+  final CollectRepository _tasks;
+  final PlaylistRepository _playlists;
   final ScanService _scan;
   final String cacheDir;
 
@@ -54,9 +58,6 @@ class CollectRunner {
 
   /// 同一链接的 resolve 元数据缓存：多子曲目拆分后 N 个任务只解析一次。
   final Map<String, Map<String, Object?>> _metaCache = {};
-
-  CollectDao get _tasks => _db.collectDao;
-  PlaylistDao get _playlists => _db.playlistDao;
 
   /// 请求取消任务（运行中→检查点触发；已结束任务登记无副作用，由
   /// _process 的 finally 清除）。等待中的任务直接由 DAO 置 paused。
@@ -198,13 +199,10 @@ class CollectRunner {
         }
         // 歌词：提取期拉到的 LRC 优先；GitHub 拉取随带的其次
         if (s.lrcPath != null) {
-          await _db.lyricsDao.upsert(
-            track.id,
-            LyricsMetaCompanion.insert(
-              trackId: Value(track.id),
-              kind: const Value('online'),
-              lrcPath: Value(s.lrcPath),
-            ),
+          await _library.upsertLyricsMeta(
+            trackId: track.id,
+            kind: 'online',
+            lrcPath: s.lrcPath,
           );
         }
         // 归歌单
@@ -599,17 +597,11 @@ class CollectRunner {
   }
 
   Future<RepositoryRoot?> _firstRoot() async {
-    final roots = await _db.libraryDao.allRoots();
+    final roots = await _library.allRoots();
     return roots.isEmpty ? null : roots.first;
   }
 
-  Future<Track?> _trackByPath(String path) async {
-    final rows =
-        await (_db.select(_db.tracks)..where((t) => t.path.equals(path))).get();
-    return rows.isEmpty
-        ? null
-        : _db.libraryDao.trackById(rows.first.id);
-  }
+  Future<Track?> _trackByPath(String path) => _library.trackByPath(path);
 }
 
 /// 本轮已下载（文件已发布进音乐目录）、待批扫入库的任务（阶段二最小集）。

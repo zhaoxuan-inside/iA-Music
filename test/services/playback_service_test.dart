@@ -6,6 +6,8 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/playlist_repository.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/playback.dart';
 import 'package:ia_music/abstract/models/track.dart';
@@ -115,7 +117,7 @@ void main() {
     recordedErrors.clear();
     service = PlaybackService(
       engine: engine,
-      db: db,
+      library: LibraryRepository(db), playlists: PlaylistRepository(db),
       settings: SettingsService(db.settingsDao),
       onError: (source, e, [st]) => recordedErrors.add('$source: $e'),
     );
@@ -128,7 +130,7 @@ void main() {
     engine = FakeEngine()..failRestoreOnce = failRestore;
     return service = PlaybackService(
       engine: engine,
-      db: db,
+      library: LibraryRepository(db), playlists: PlaylistRepository(db),
       settings: SettingsService(db.settingsDao),
       onError: (source, e, [st]) => recordedErrors.add('$source: $e'),
     );

@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/service/library/scan_service.dart';
@@ -28,7 +29,7 @@ void main() {
         .copySync('${nested.path}/01.mp3');
 
     final rootId = await db.libraryDao.addRoot(tmp.path);
-    final summary = await ScanService(db).scanRoot(rootId, tmp.path);
+    final summary = await ScanService(LibraryRepository(db)).scanRoot(rootId, tmp.path);
 
     expect(summary.inserted, 1);
     final tracks =
@@ -42,7 +43,7 @@ void main() {
     expect(dir.existsSync(), isTrue);
     final rootId = await db.libraryDao.addRoot(dir.path);
 
-    final summary = await ScanService(db).scanRoot(rootId, dir.path);
+    final summary = await ScanService(LibraryRepository(db)).scanRoot(rootId, dir.path);
 
     // 01-10 是有效音频；10_broken_probe / 11_empty_probe 应被跳过。
     expect(summary.inserted, 10,

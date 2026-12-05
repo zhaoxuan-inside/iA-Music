@@ -12,8 +12,8 @@ import 'dart:isolate';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as am;
 import 'package:crypto/crypto.dart' show sha256;
 
-import '../../base/storage/database.dart';
 import '../../abstract/media/title_normalizer.dart';
+import '../../abstract/repository/library_repository.dart';
 
 class ScanProgress {
   const ScanProgress({required this.done, required this.total, this.phase = ScanPhase.parsing});
@@ -50,16 +50,14 @@ class ScanSummary {
 }
 
 class ScanService {
-  ScanService(this._db, {this.batchSize = 200});
+  ScanService(this._library, {this.batchSize = 200});
 
-  final IaDatabase _db;
+  final LibraryRepository _library;
 
   /// 进度回调（可运行期替换；controller 负责接线）。
   void Function(ScanProgress progress)? onProgress;
 
   final int batchSize;
-
-  LibraryDao get _library => _db.libraryDao;
 
   static const Set<String> audioExtensions = {
     'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'oga', 'opus', 'wma', 'aiff', 'ape',

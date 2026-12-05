@@ -59,8 +59,10 @@ Map<String, List<String>> _buildForbidden() {
       'dart:ui',
     ],
     'lib/service/': [
+      'lib/base/',
       'lib/ui-base/',
       'lib/ui-service/',
+      'package:drift/',
       'package:flutter/',
       'package:flutter_riverpod/',
       'dart:ui',
@@ -142,10 +144,45 @@ void main() {
     expect(violations, isEmpty, reason: '分层规则被破坏：\n${violations.join('\n')}');
   });
 
-  test('ui-service 域间状态与共享组件隔离', () {
-    // 确认 _uiServiceDomains 已覆盖所有业务 UI 目录，且无任何域 import lib/base/
+  test('ui-service 域间页面禁互相 import', () {
+    final violations = <String>[];
     for (final d in _uiServiceDomains) {
-      expect(Directory(d).existsSync(), isTrue, reason: '目录缺失: $d');
+      final dir = Directory(d);
+      expect(dir.existsSync(), isTrue, reason: '目录缺失: $d');
+      if (d == 'lib/ui-service/detail/' || d == 'lib/ui-service/search/') {
+        continue;
+      }
+      final forbiddenOthers = [
+        for (final other in _uiServiceDomains)
+          if (other != d &&
+              other != 'lib/ui-service/detail/' &&
+              other != 'lib/ui-service/search/')
+            other,
+      ];
+      for (final file in dir.listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) {
+          continue;
+        }
+        final path = file.path.replaceAll(r'\', '/');
+        for (final line in file.readAsLinesSync()) {
+          final m = _importRe.firstMatch(line);
+          if (m == null) {
+            continue;
+          }
+          final uri = _normalize(path, m.group(1)!);
+          if (uri.endsWith('_state.dart') ||
+              uri.endsWith('/letter.dart') ||
+              uri.endsWith('/process_failures.dart')) {
+            continue;
+          }
+          for (final bad in forbiddenOthers) {
+            if (uri.startsWith(bad)) {
+              violations.add('$path: ${m.group(1)} (禁止跨业务域直接 import $bad)');
+            }
+          }
+        }
+      }
     }
+    expect(violations, isEmpty, reason: '跨域页面耦合：\n${violations.join('\n')}');
   });
 }

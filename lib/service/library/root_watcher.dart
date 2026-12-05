@@ -7,13 +7,13 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import '../../base/storage/database.dart';
+import '../../abstract/repository/library_repository.dart';
 
 class RootWatcher {
-  RootWatcher(this._db, this._onDirty,
+  RootWatcher(this._library, this._onDirty,
       {this.debounce = const Duration(seconds: 3), this.onWatchError});
 
-  final IaDatabase _db;
+  final LibraryRepository _library;
   final void Function(int rootId, String rootPath) _onDirty;
   final Duration debounce;
 
@@ -27,7 +27,7 @@ class RootWatcher {
 
   /// 以当前根目录集合重挂监听（diff 式；先改 path 再换监听）。
   Future<void> sync() async {
-    final roots = await _db.libraryDao.allRoots();
+    final roots = await _library.allRoots();
     final want = {for (final r in roots) r.id: r.path};
     for (final id in _subs.keys.toList()) {
       if (want[id] == null) {

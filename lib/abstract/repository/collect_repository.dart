@@ -27,6 +27,23 @@ class CollectRepository {
         playlistId: playlistId,
       );
 
+  Future<List<CollectTaskRow>> pendingOrRunning() =>
+      _db.collectDao.pendingOrRunning();
+
+  Future<int> requeueRunning() => _db.collectDao.requeueRunning();
+
+  Future<void> setProgress(int id, int progress) =>
+      _db.collectDao.setProgress(id, progress);
+
+  Future<void> setStatus(int id, CollectStatusCol status,
+          {String? filePath, String? errorText}) =>
+      _db.collectDao.setStatus(id, status,
+          filePath: filePath, errorText: errorText);
+
+  Future<void> retarget(int id,
+          {required String url, required String title, required String artist}) =>
+      _db.collectDao.retarget(id, url: url, title: title, artist: artist);
+
   Future<int> retryFailed() => _db.collectDao.retryFailed();
 
   Future<void> resumeTask(int id) => _db.collectDao.resumeTask(id);

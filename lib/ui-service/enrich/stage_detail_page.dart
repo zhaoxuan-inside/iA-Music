@@ -17,7 +17,7 @@ import '../library/library_state.dart';
 import 'process_failures.dart';
 import '../shared/embedding_model_sheet.dart';
 import '../../ui-base/ui_kit.dart';
-import 'process_detail_view.dart';
+import '../shared/process_detail_view.dart';
 
 class StageDetailPage extends ConsumerWidget {
   const StageDetailPage({required this.stage, super.key});

@@ -18,8 +18,8 @@ import '../shared/radio_starter.dart';
 import '../shared/search_action.dart';
 import '../shared/ambient.dart';
 import '../shared/cover.dart';
+import '../../app/app_routes.dart' show openNowPlaying;
 import '../detail/detail_page.dart';
-import '../play/now_playing/now_playing_page.dart';
 import '../../ui-base/ui_kit.dart';
 
 class PlayingPage extends ConsumerWidget {

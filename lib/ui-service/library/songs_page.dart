@@ -17,9 +17,8 @@ import '../play/playback_state.dart';
 import '../shared/actions.dart';
 import '../shared/search_action.dart';
 import '../shared/cover.dart';
+import '../../app/app_routes.dart';
 import '../../ui-base/motion/wp_motion.dart';
-import '../music/music_menu.dart';
-import '../settings/storage_page.dart';
 import '../../ui-base/ui_kit.dart';
 
 /// 列表槽位定高（封面 48 + 上下 12 边距；组头 / 音乐页入口同槽）。
@@ -87,8 +86,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
           const EmptyState(title: '曲库还是空的', subtitle: '先在「设置 · 存储」添加音乐目录并扫描'),
           const SizedBox(height: IaSpacing.l),
           OutlinedButton(
-            onPressed: () => Navigator.of(context)
-                .push(zuneRoute<void>(builder: (_) => const StorageSubPage())),
+            onPressed: () => openStorage(context),
             child: Text(
               '去添加音乐目录',
               style: TextStyle(fontSize: 14.5, color: context.ia.textHi),
@@ -130,11 +128,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                       index: i,
                       child: BigRow(
                         title: '音乐页 · 全部艺人 / 专辑 / 歌单',
-                        onTap: () => Navigator.of(context).push(
-                          zuneRoute<void>(
-                            builder: (_) => const MusicMenuPage(),
-                          ),
-                        ),
+                        onTap: () => openMusicMenu(context),
                       ),
                     );
                   }

@@ -12,23 +12,22 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart';
-
-import '../../app/config/embedding_config.dart';
-import '../../base/storage/database.dart';
-import '../../abstract/models/track.dart';
 import '../../abstract/contracts/embedding_port.dart';
 import '../../abstract/contracts/fingerprint_port.dart';
 import '../../abstract/contracts/lyrics_port.dart';
-import '../../base/network/acoustid_client.dart';
-import '../capabilities/domain_plugins.dart';
 import '../../abstract/media/cover_chain.dart';
 import '../../abstract/media/lyric_vector.dart';
 import '../../abstract/media/query_nlp.dart';
 import '../../abstract/media/title_normalizer.dart';
+import '../../abstract/models/track.dart';
+import '../../abstract/network/acoustid_gateway.dart';
+import '../../abstract/repository/library_repository.dart';
+import '../../abstract/repository/vector_repository.dart';
+import '../../app/config/embedding_config.dart';
+import '../capabilities/domain_plugins.dart';
 
 class EnrichmentService {
-  EnrichmentService(this._db, this._lyrics,
+  EnrichmentService(this._library, this._vectors, this._lyrics,
       {required this.cacheDir,
       this.nlp = const QueryNlp(),
       this.fingerprintPort,
@@ -47,7 +46,8 @@ class EnrichmentService {
               resolveModel: resolveModel,
             );
 
-  final IaDatabase _db;
+  final LibraryRepository _library;
+  final VectorRepository _vectors;
   final LyricTextSearchPort _lyrics;
   final String cacheDir;
 
@@ -75,8 +75,6 @@ class EnrichmentService {
   /// 嵌入模型就绪解析（向量轮前置显式解析——下载失败给明确中断原因，
   /// 而非逐曲 embed 内部静默禁用）。null = 无需前置解析（测试假端口）。
   final Future<String?> Function()? resolveModel;
-
-  LibraryDao get _library => _db.libraryDao;
 
   /// 处理一轮待补全曲目（顺序；每首独立成败）。
   ///
@@ -282,7 +280,7 @@ class EnrichmentService {
     }
     final mid = modelId ?? kEmbeddingModel;
     final pending =
-        await _db.vectorDao.poolForVector(model: mid, limit: limit);
+        await _vectors.poolForVector(model: mid, limit: limit);
     var ok = 0;
     var completed = 0;
     for (final t in pending) {
@@ -301,7 +299,7 @@ class EnrichmentService {
           throw Exception('嵌入维度不符：${emb.vector.length}');
         }
         final f = Float32List.fromList(emb.vector);
-        await _db.vectorDao.upsertVector(
+        await _vectors.upsertVector(
           trackId: t.id,
           model: mid,
           dim: kEmbeddingDim,
@@ -314,7 +312,7 @@ class EnrichmentService {
         // enrich_attempts 分账——元数据失败不得毒化向量池），vectorAt
         // 不打——进度条如实停在未处理，待重试。
         onError?.call(t.title, e, ['向量']);
-        await _db.vectorDao.bumpVectorAttempts(t.id);
+        await _vectors.bumpVectorAttempts(t.id);
       }
     }
     return (ok, completed);
@@ -333,20 +331,20 @@ class EnrichmentService {
       {int limit = 20,
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String source, Object error)? onSoftError}) async {
-    final pending = await _db.vectorDao.poolForLyricVector(limit: limit);
+    final pending = await _vectors.poolForLyricVector(limit: limit);
     var ok = 0;
     var completed = 0;
     for (final t in pending) {
       onProgress?.call(t.title, completed, pending.length);
       try {
-        final meta = await _db.lyricsDao.metaOf(t.id);
+        final meta = await _library.lyricsMetaOf(t.id);
         final path = meta?.lrcPath;
         if (path == null || !File(path).existsSync()) {
           throw Exception('歌词文件缺失：$path');
         }
         final lrc = await File(path).readAsString();
         final vec = lyricEmbedding(lrc);
-        await _db.vectorDao.upsertVector(
+        await _vectors.upsertVector(
           trackId: t.id,
           model: kLyricVectorModel,
           dim: kLyricEmbeddingDim,
@@ -358,7 +356,7 @@ class EnrichmentService {
       } on Object catch (e) {
         // 单曲失败不阻断整轮：向量独立记账（≥3 暂出池）
         onSoftError?.call('补全词向量 · ${t.title}', e);
-        await _db.vectorDao.bumpVectorAttempts(t.id);
+        await _vectors.bumpVectorAttempts(t.id);
       }
     }
     return (ok, completed);
@@ -370,13 +368,10 @@ class EnrichmentService {
     }
     final f = File('$cacheDir/lyrics_enriched_$trackId.lrc');
     await f.writeAsString(lrc, flush: true);
-    await _db.lyricsDao.upsert(
-      trackId,
-      LyricsMetaCompanion.insert(
-        trackId: Value(trackId),
-        kind: const Value('online'),
-        lrcPath: Value(f.path),
-      ),
+    await _library.upsertLyricsMeta(
+      trackId: trackId,
+      kind: 'online',
+      lrcPath: f.path,
     );
   }
 }

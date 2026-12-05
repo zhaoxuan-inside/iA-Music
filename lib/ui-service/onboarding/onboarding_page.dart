@@ -4,11 +4,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app_routes.dart';
 import '../../ui-base/theme/design_tokens.dart';
 import '../library/library_state.dart';
 import '../settings/scan_state.dart';
 import '../settings/settings_state.dart';
-import '../settings/directory_picker_page.dart';
 import '../../ui-base/ui_kit.dart';
 
 class OnboardingPage extends ConsumerStatefulWidget {
@@ -246,8 +246,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     if (!mounted) {
       return;
     }
-    final picked = await Navigator.of(context).push<String>(
-        zuneRoute(builder: (_) => const DirectoryPickerPage()));
+    final picked = await openDirectoryPicker(context);
     if (picked == null) {
       return;
     }

@@ -11,6 +11,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
 import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/app/providers.dart';
 import 'package:ia_music/base/storage/database.dart';
@@ -70,7 +72,7 @@ void main() {
       dbProvider.overrideWithValue(db),
       // 覆盖组合根的补全服务：不触指纹/网络，纯文字链在内存库上跑
       enrichmentServiceProvider.overrideWith((ref) async => EnrichmentService(
-          db, _NoMatchLyrics(),
+          LibraryRepository(db), VectorRepository(db), _NoMatchLyrics(),
           cacheDir: cacheDir.path,
           embeddingPort: embeddingPort,
           resolveModel: resolveModel)),

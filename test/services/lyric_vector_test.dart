@@ -209,7 +209,7 @@ void main() {
     });
 
     test('lyricVectorPending：一轮算完入账（kind=lyrics），计数清零', () async {
-      final svc = EnrichmentService(db, _NullLyrics(),
+      final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _NullLyrics(),
           cacheDir: dir.path, capabilities: _alwaysHealthyCaps());
       final (ok, done) = await svc.lyricVectorPending();
       expect((ok, done), (3, 3));
@@ -222,7 +222,7 @@ void main() {
     });
 
     test('歌词相似电台：同词域第一，跨语种靠后；种子排除', () async {
-      final svc = EnrichmentService(db, _NullLyrics(),
+      final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _NullLyrics(),
           cacheDir: dir.path, capabilities: _alwaysHealthyCaps());
       await svc.lyricVectorPending();
 
@@ -238,7 +238,7 @@ void main() {
     test('歌词文件缺失：记账出池不炸轮（软失败进日志面）', () async {
       // 删掉雨歌的 lrc → 该曲 lyricVectorPending 失败记账
       final softs = <String>[];
-      final svc = EnrichmentService(db, _NullLyrics(),
+      final svc = EnrichmentService(LibraryRepository(db), VectorRepository(db), _NullLyrics(),
           cacheDir: dir.path, capabilities: _alwaysHealthyCaps());
       // 雨/爵士的 lrc 删除（love 保留）
       File('${dir.path}/$idRain.lrc').deleteSync();
