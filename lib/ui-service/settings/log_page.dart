@@ -132,7 +132,6 @@ class _LogPageState extends ConsumerState<LogPage> {
   @override
   Widget build(BuildContext context) {
     final entries = ref.watch(traceLogProvider).entries;
-    final persist = ref.watch(logPersistProvider);
     final p = Theme.of(context).extension<IaPalette>()!;
     final edge = edgeInsets(context);
     final btnStyle = TextButton.styleFrom(

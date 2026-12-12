@@ -214,7 +214,7 @@ class ProcessPage extends ConsumerWidget {
                     band: TileBand.large,
                   ),
                 ),
-              for (final (i, s) in stages.where((s) => s.label != '音轨').indexed)
+              for (final s in stages.where((s) => s.label != '音轨'))
                 if (!isHidden(s.label))
                   TileSpec(
                     tileId: s.label,

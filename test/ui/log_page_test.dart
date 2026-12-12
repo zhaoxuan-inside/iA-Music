@@ -26,10 +26,6 @@ class _MemSettings implements SettingsService {
   @override
   Future<void> setString(String key, String value) async => _kv[key] = value;
   @override
-  Future<int?> getInt(String key) async => int.tryParse(_kv[key] ?? '');
-  @override
-  Future<void> setInt(String key, int value) async => _kv[key] = '$value';
-  @override
   Future<bool> getBool(String key, {bool fallback = false}) async {
     final v = _kv[key];
     return v == null ? fallback : v == '1' || v == 'true';

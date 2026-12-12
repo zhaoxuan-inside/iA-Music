@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
 import '../shared/diagnostics_state.dart';
 import '../library/library_state.dart';

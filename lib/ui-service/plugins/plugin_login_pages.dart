@@ -447,7 +447,6 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Theme.of(context).extension<IaPalette>()!;
     final edge = edgeInsets(context);
     final pluginName =
         ref.watch(sourceHandlesProvider).value?.where((h) => h.id == widget.pluginId).firstOrNull?.name ?? '插件';

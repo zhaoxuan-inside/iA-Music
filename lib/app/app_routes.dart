@@ -17,7 +17,6 @@ import '../ui-service/enrich/process_page.dart';
 import '../ui-base/layout/route.dart';
 import '../ui-service/library/track_edit_page.dart';
 import '../ui-service/music/music_menu.dart';
-import '../ui-service/play/now_playing/now_playing_page.dart';
 import '../ui-service/plugins/plugins_page.dart';
 import '../ui-service/search/search_page.dart';
 import '../ui-service/settings/directory_picker_page.dart';

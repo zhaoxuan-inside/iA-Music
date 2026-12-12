@@ -5,8 +5,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../theme/design_tokens.dart';
-
 typedef TileFaceBuilder = Widget Function(
     BuildContext context, double side, Color onColor);
 

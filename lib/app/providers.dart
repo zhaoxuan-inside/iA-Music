@@ -424,7 +424,7 @@ final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
           .record('向量端口', StateError(reason))));
 });
 
-/// 当前生效的语音识别模型标识（默认 whisper-tiny-v1；自定义为 asr-custom-<hash8>）。
+/// 当前生效的语音识别模型标识（默认 whisper-tiny-v1；自定义为 `asr-custom-<hash8>`）。
 final activeAsrModelIdProvider = FutureProvider<String>((ref) async {
   final settings = ref.watch(settingsServiceProvider);
   final custom = await settings.getString(kAsrModelActiveKey);
