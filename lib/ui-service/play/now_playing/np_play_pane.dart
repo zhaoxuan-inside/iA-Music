@@ -6,14 +6,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../ui-base/theme/design_tokens.dart';
 import '../../../abstract/models/playback.dart';
 import '../../../abstract/models/track.dart';
+import '../../../ui-base/theme/design_tokens.dart';
+import '../../../ui-base/ui_kit.dart';
 import '../../library/library_state.dart';
-import '../playback_state.dart';
 import '../../shared/actions.dart';
 import '../../shared/ambient.dart';
-import '../../../ui-base/ui_kit.dart';
+import '../playback_state.dart';
 
 /// 播放屏（pivot 第 0 屏）：唯一订阅进度心跳的 pane（页面壳层不跟心跳重建）。
 class NpPlayPane extends ConsumerStatefulWidget {

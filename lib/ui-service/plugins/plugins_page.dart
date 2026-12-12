@@ -8,13 +8,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui-base/theme/design_tokens.dart';
-import '../collect/collect_state.dart';
-import 'plugin_state.dart';
-import '../../ui-base/widgets/tile/live_tile.dart';
-import '../shared/tile_wall_connected.dart';
 import '../../ui-base/ui_kit.dart';
+import '../collect/collect_state.dart';
+import '../shared/tile_wall_connected.dart';
 import 'plugin_config_page.dart';
 import 'plugin_covers.dart';
+import 'plugin_state.dart';
 
 /// 插件子页：磁贴墙（已装插件 + 添加磁贴）+ 市场列表。
 /// 磁贴点击进配置页；添加磁贴收口扫描导入 / 链接安装 / 市场源。

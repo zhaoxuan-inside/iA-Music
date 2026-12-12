@@ -9,9 +9,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui-base/ui_kit.dart';
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
-import '../../ui-base/ui_kit.dart';
 
 /// 按策略开播一部电台。
 /// [successToast] = 是否弹成功 toast（随缘大磁贴历史上无，保持原行为）。

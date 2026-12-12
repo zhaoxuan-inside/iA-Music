@@ -14,8 +14,8 @@ library;
 
 import 'package:flutter/services.dart';
 
-import '../../app/config/embedding_config.dart';
 import '../../abstract/contracts/embedding_port.dart';
+import '../../app/config/embedding_config.dart';
 
 class LitertYamnetAdapter implements EmbeddingPort {
   /// [resolveModel] 返回当前模型文件绝对路径（null = 未就绪）；

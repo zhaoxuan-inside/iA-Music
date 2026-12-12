@@ -11,15 +11,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../abstract/models/playlist.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../../abstract/models/playlist.dart';
-import 'playlist_state.dart';
-import '../../ui-base/widgets/tile/live_tile.dart';
-import '../shared/tile_wall_connected.dart';
-import '../detail/detail_page.dart';
 import '../../ui-base/ui_kit.dart';
+import '../detail/detail_page.dart';
+import '../shared/tile_wall_connected.dart';
 import 'playlist_edit.dart';
+import 'playlist_state.dart';
 
 class PlaylistsPage extends ConsumerWidget {
   const PlaylistsPage({super.key});

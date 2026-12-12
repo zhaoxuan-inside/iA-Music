@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/app/config/acoustid_config.dart';
 import 'package:ia_music/abstract/models/errors.dart';
+import 'package:ia_music/app/config/acoustid_config.dart';
 import 'package:ia_music/base/network/acoustid_client.dart';
 
 void main() {

@@ -9,13 +9,13 @@ import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/abstract/repository/library_repository.dart';
-import 'package:ia_music/abstract/repository/collect_repository.dart';
-import 'package:ia_music/abstract/repository/playlist_repository.dart';
-import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/abstract/plugin_core/plugin_registry.dart';
 import 'package:ia_music/abstract/plugin_core/plugin_runtime.dart';
+import 'package:ia_music/abstract/repository/collect_repository.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/playlist_repository.dart';
+import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/service/collect/collect_service.dart';
 import 'package:ia_music/service/collect/source_plugins.dart';
 import 'package:ia_music/service/library/scan_service.dart';

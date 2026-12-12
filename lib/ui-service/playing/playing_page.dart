@@ -9,18 +9,18 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../app/app_routes.dart' show openNowPlaying;
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
+import '../detail/detail_page.dart';
 import '../library/library_state.dart';
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
-import '../shared/radio_starter.dart';
-import '../shared/search_action.dart';
 import '../shared/ambient.dart';
 import '../shared/cover.dart';
-import '../../app/app_routes.dart' show openNowPlaying;
-import '../detail/detail_page.dart';
-import '../../ui-base/ui_kit.dart';
+import '../shared/radio_starter.dart';
+import '../shared/search_action.dart';
 
 class PlayingPage extends ConsumerWidget {
   const PlayingPage({super.key});

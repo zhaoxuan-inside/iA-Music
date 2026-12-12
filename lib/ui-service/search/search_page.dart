@@ -8,23 +8,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/playlist.dart';
 import '../../abstract/models/track.dart';
+import '../../app/providers.dart';
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
 import '../collect/collect_state.dart';
-import '../shared/diagnostics_state.dart';
+import '../collect/link_extract_page.dart';
+import '../detail/detail_page.dart';
 import '../library/library_state.dart';
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
 import '../playlists/playlist_state.dart';
-import '../shared/actions.dart';
-import '../collect/link_extract_page.dart';
-import '../shared/cover.dart';
-import '../detail/detail_page.dart';
-
 import '../plugins/plugins_page.dart';
-import '../../ui-base/ui_kit.dart';
+import '../shared/actions.dart';
+import '../shared/cover.dart';
+import '../shared/diagnostics_state.dart';
 
 /// 在线搜索结果（跨插件统一形状）。
 class SearchHit {

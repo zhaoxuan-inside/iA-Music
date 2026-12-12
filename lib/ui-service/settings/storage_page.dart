@@ -5,17 +5,18 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui-base/theme/design_tokens.dart';
-import '../shared/diagnostics_state.dart';
-import '../library/library_state.dart';
-import 'scan_state.dart';
+import '../../ui-base/ui_kit.dart';
 import '../../ui-base/widgets/scan_ring.dart';
 import '../../ui-base/widgets/tri_state_bar.dart';
-import '../../ui-base/ui_kit.dart';
+import '../library/library_state.dart';
+import '../shared/diagnostics_state.dart';
 import 'directory_picker_page.dart';
+import 'scan_state.dart';
 
 /// 存储子页：音乐文件夹管理（添加/移除/重扫）+ 曲库统计。
 class StorageSubPage extends ConsumerStatefulWidget {

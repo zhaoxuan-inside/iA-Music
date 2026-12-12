@@ -3,8 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../theme/design_tokens.dart';
 import '../motion/wp_motion.dart';
+import '../theme/design_tokens.dart';
 
 /// 曲面屏安全边距：内容水平边距 = max(基准, 左右曲面安全区)。
 /// 顶部喂状态栏（透明 edge-to-edge），底部交给各页自行处理导航条。

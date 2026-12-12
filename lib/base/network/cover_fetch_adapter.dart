@@ -9,8 +9,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../../abstract/models/errors.dart';
 import '../../abstract/contracts/cover_port.dart';
+import '../../abstract/models/errors.dart';
 
 class CoverFetchAdapter implements CoverFetchPort {
   CoverFetchAdapter();

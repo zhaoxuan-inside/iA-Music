@@ -14,15 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../base/network/cover_fetch_adapter.dart';
-import '../base/audio/just_audio_engine_adapter.dart';
-import '../base/codec/media_codec_chromaprint_adapter.dart';
-import '../base/network/lrclib_adapter.dart';
-import '../base/codec/metadata_reader_adapter.dart';
-import 'config/asr_config.dart';
-import 'config/collect_config.dart';
-import '../base/storage/database.dart';
-import '../base/storage/model_store.dart';
 import '../abstract/contracts/asr_port.dart';
 import '../abstract/contracts/cover_port.dart';
 import '../abstract/contracts/embedding_port.dart';
@@ -30,13 +21,30 @@ import '../abstract/contracts/engine_port.dart';
 import '../abstract/contracts/fingerprint_port.dart';
 import '../abstract/contracts/lyrics_port.dart';
 import '../abstract/contracts/metadata_port.dart';
-import '../base/ml/litert_whisper_adapter.dart';
-import '../base/ml/litert_yamnet_adapter.dart';
+import '../abstract/media/cover_chain.dart';
+import '../abstract/media/lyrics_pipeline.dart';
+import '../abstract/media/query_nlp.dart';
 import '../abstract/plugin_core/default_plugins.dart';
 import '../abstract/plugin_core/plugin_registry.dart';
 import '../abstract/plugin_core/plugin_runtime.dart';
+import '../abstract/repository/collect_repository.dart';
+import '../abstract/repository/library_repository.dart';
+import '../abstract/repository/model_repository.dart';
+import '../abstract/repository/playlist_repository.dart';
+import '../abstract/repository/vector_repository.dart';
+import '../abstract/settings/settings_service.dart';
+import '../base/audio/just_audio_engine_adapter.dart';
+import '../base/codec/media_codec_chromaprint_adapter.dart';
+import '../base/codec/metadata_reader_adapter.dart';
 import '../base/js/quickjs_plugin_runtime.dart';
+import '../base/ml/litert_whisper_adapter.dart';
+import '../base/ml/litert_yamnet_adapter.dart';
 import '../base/network/acoustid_client.dart';
+import '../base/network/cover_fetch_adapter.dart';
+import '../base/network/lrclib_adapter.dart';
+import '../base/storage/database.dart';
+import '../base/storage/log_file_writer.dart';
+import '../base/storage/model_store.dart';
 import '../service/capabilities/cover_plugin.dart';
 import '../service/capabilities/cover_plugins_adapter.dart';
 import '../service/capabilities/domain_plugins.dart';
@@ -45,24 +53,17 @@ import '../service/capabilities/recognize_plugin.dart';
 import '../service/capabilities/yamnet_plugin.dart';
 import '../service/collect/collect_service.dart';
 import '../service/collect/source_plugins.dart';
-import '../abstract/media/cover_chain.dart';
 import '../service/enrich/enrichment_service.dart';
-import '../abstract/media/query_nlp.dart';
-import '../base/storage/log_file_writer.dart';
-import '../abstract/media/lyrics_pipeline.dart';
-import '../service/playback/playback_service.dart';
 import '../service/library/root_watcher.dart';
 import '../service/library/scan_service.dart';
-import '../abstract/repository/collect_repository.dart';
-import '../abstract/repository/library_repository.dart';
-import '../abstract/repository/model_repository.dart';
-import '../abstract/repository/playlist_repository.dart';
-import '../abstract/repository/vector_repository.dart';
-import '../abstract/settings/settings_service.dart';
+import '../service/playback/playback_service.dart';
 import '../ui-service/shared/diagnostics_state.dart';
 import 'config/acoustid_config.dart';
+import 'config/asr_config.dart';
+import 'config/collect_config.dart';
 import 'config/embedding_config.dart';
 
+export '../abstract/repository/collect_repository.dart' show CollectRepository;
 /// 公共行类型经 abstract/repository 中继，上层禁止接触 IaDatabase 或 DAO。
 export '../abstract/repository/library_repository.dart'
     show
@@ -72,7 +73,6 @@ export '../abstract/repository/library_repository.dart'
         LibraryRepository,
         ModelFileRow,
         RepositoryRoot;
-export '../abstract/repository/collect_repository.dart' show CollectRepository;
 export '../abstract/repository/model_repository.dart' show ModelRepository;
 export '../abstract/repository/playlist_repository.dart' show PlaylistRepository;
 export '../abstract/repository/vector_repository.dart' show VectorRepository;

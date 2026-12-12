@@ -3,8 +3,8 @@ library;
 
 import 'package:drift/drift.dart';
 
-import '../../../app/config/embedding_config.dart';
 import '../../../abstract/models/track.dart';
+import '../../../app/config/embedding_config.dart';
 import '../database.dart';
 import '../pinyin_text.dart';
 import '../tables.dart';

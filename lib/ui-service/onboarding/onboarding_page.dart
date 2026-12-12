@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_routes.dart';
 import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
 import '../library/library_state.dart';
 import '../settings/scan_state.dart';
 import '../settings/settings_state.dart';
-import '../../ui-base/ui_kit.dart';
 
 class OnboardingPage extends ConsumerStatefulWidget {
   const OnboardingPage({super.key});

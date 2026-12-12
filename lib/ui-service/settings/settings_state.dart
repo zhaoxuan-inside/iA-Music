@@ -6,9 +6,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../abstract/settings/settings_service.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../../abstract/settings/settings_service.dart';
 
 abstract final class LocaleMode {
   static const system = 'system';

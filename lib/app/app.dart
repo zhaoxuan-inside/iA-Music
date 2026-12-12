@@ -10,12 +10,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ui-base/theme/design_tokens.dart';
 import '../ui-service/enrich/enrich_state.dart';
-import '../ui-service/settings/settings_state.dart';
 import '../ui-service/onboarding/onboarding_page.dart';
+import '../ui-service/settings/settings_state.dart';
 import 'shell/hub_shell.dart';
 import 'theme/app_theme.dart';
-import '../ui-base/theme/design_tokens.dart';
 
 class IaApp extends ConsumerStatefulWidget {
   const IaApp({super.key});

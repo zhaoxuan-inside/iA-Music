@@ -4,7 +4,6 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ia_music/ui-base/theme/design_tokens.dart';
-import 'package:ia_music/ui-service/shared/tile_config.dart';
 import 'package:ia_music/ui-base/widgets/tile/live_tile.dart';
 import 'package:ia_music/ui-service/shared/tile_wall_connected.dart';
 

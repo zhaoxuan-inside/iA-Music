@@ -6,10 +6,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/playlist.dart';
 import '../../abstract/models/track.dart';
+import '../../app/providers.dart';
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
+import '../detail/detail_page.dart';
 import '../library/letter.dart';
 import '../library/library_state.dart';
 import '../play/playback_state.dart';
@@ -17,8 +19,6 @@ import '../playlists/playlist_state.dart';
 import '../shared/actions.dart';
 import '../shared/album_tile.dart';
 import '../shared/cover.dart';
-import '../detail/detail_page.dart';
-import '../../ui-base/ui_kit.dart';
 
 class CollectionPage extends ConsumerStatefulWidget {
   const CollectionPage({required this.initialTab, super.key});

@@ -3,8 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/widgets/format.dart';
 import '../shared/cover.dart';
 

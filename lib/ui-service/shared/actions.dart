@@ -7,16 +7,16 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/playlist.dart';
 import '../../abstract/models/track.dart';
+import '../../app/app_routes.dart' show DetailType, openDetail, openTrackEdit;
+import '../../app/providers.dart';
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
 import '../library/library_state.dart';
 // 引用面收口：只经 providers 取 DAO 实例，不 import data 层类型
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
-import '../../app/app_routes.dart' show DetailType, openDetail, openTrackEdit;
-import '../../ui-base/ui_kit.dart';
 import 'radio_starter.dart';
 
 /// 曲库/歌单域的轻动作集合（UI 只触达 state 层）。

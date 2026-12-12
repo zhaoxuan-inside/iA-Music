@@ -7,11 +7,11 @@ library;
 
 import 'dart:io';
 
-import '../../app/config/acoustid_config.dart';
-import '../../abstract/models/track.dart';
-import '../../abstract/models/errors.dart';
 import '../../abstract/contracts/fingerprint_port.dart';
+import '../../abstract/models/errors.dart';
+import '../../abstract/models/track.dart';
 import '../../abstract/network/acoustid_gateway.dart';
+import '../../app/config/acoustid_config.dart';
 import 'built_in_plugin.dart';
 
 class RecognizePlugin extends BuiltInPlugin {

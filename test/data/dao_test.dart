@@ -6,13 +6,13 @@ import 'dart:typed_data';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/app/config/embedding_config.dart';
-import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/playlist.dart';
 import 'package:ia_music/abstract/models/track.dart' show EnrichStage;
 import 'package:ia_music/abstract/repository/library_repository.dart';
 import 'package:ia_music/abstract/repository/playlist_repository.dart';
 import 'package:ia_music/abstract/repository/vector_repository.dart';
+import 'package:ia_music/app/config/embedding_config.dart';
+import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/ui-service/listen/listen_state.dart';
 
 void main() {

@@ -6,10 +6,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
-import 'media_state.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/widgets/tile/live_tile.dart';
+import 'media_state.dart';
 
 class CoverArt extends ConsumerWidget {
   const CoverArt({required this.track, this.size = IaSpacing.coverSmall, super.key});

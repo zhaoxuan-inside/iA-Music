@@ -9,8 +9,8 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../app/config/collect_config.dart';
 import '../../app/providers.dart';
-import '../shared/diagnostics_state.dart';
 import '../enrich/enrich_state.dart';
+import '../shared/diagnostics_state.dart';
 
 class ScanState {
   const ScanState({

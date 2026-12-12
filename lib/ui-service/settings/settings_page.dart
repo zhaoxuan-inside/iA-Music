@@ -4,13 +4,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app_routes.dart' show openPlugins, openProcess;
 import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
 import '../collect/collect_state.dart';
 import '../library/library_state.dart';
-import 'settings_state.dart';
-import '../../app/app_routes.dart' show openPlugins, openProcess;
-import '../../ui-base/ui_kit.dart';
 import 'about_page.dart';
+import 'settings_state.dart';
 import 'storage_page.dart';
 
 class SettingsPage extends ConsumerWidget {

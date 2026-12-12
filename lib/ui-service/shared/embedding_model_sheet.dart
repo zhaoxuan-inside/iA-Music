@@ -21,8 +21,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/config/embedding_config.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../enrich/enrich_state.dart';
 import '../../ui-base/ui_kit.dart';
+import '../enrich/enrich_state.dart';
 
 /// 打开嵌入模型配置面板（底部弹层；切换/删除即时生效并 invalidate 相关面）。
 Future<void> showEmbeddingModelSheet(

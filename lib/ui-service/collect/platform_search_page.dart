@@ -8,9 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import 'collect_state.dart';
-import '../shared/diagnostics_state.dart';
 import '../../ui-base/ui_kit.dart';
+import '../shared/diagnostics_state.dart';
+import 'collect_state.dart';
 
 class PlatformSearchPage extends ConsumerStatefulWidget {
   const PlatformSearchPage({required this.pluginId, required this.name, super.key});

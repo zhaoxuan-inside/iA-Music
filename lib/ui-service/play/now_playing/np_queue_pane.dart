@@ -4,10 +4,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../ui-base/theme/design_tokens.dart';
-import '../playback_state.dart';
-import '../../shared/cover.dart';
 import '../../../ui-base/layout/hub_scaffold.dart';
+import '../../../ui-base/theme/design_tokens.dart';
+import '../../shared/cover.dart';
+import '../playback_state.dart';
 
 /// 队列屏（pivot 第 2 屏）。
 class NpQueuePane extends ConsumerWidget {

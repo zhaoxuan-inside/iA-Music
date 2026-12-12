@@ -12,10 +12,10 @@ import '../../app/config/collect_config.dart';
 import '../../app/providers.dart';
 import '../../service/collect/download_guard.dart';
 import '../../service/collect/source_plugins.dart';
-import '../shared/diagnostics_state.dart';
 import '../enrich/enrich_state.dart';
 import '../plugins/plugin_state.dart';
 import '../settings/scan_state.dart';
+import '../shared/diagnostics_state.dart';
 
 /// UI 可见的收集域服务类型（UI 禁 import services——类型经 state 门面）。
 export '../../service/collect/source_plugins.dart' show SourcePluginHandle;

@@ -21,16 +21,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../abstract/models/track.dart';
+import '../../app/app_routes.dart' show openExtractTasks;
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../../abstract/models/track.dart';
-import '../collect/collect_state.dart';
-import 'enrich_state.dart';
-import '../shared/tile_config.dart';
-import '../../ui-base/widgets/tile/live_tile.dart';
-import '../shared/tile_wall_connected.dart';
-import '../../app/app_routes.dart' show openExtractTasks;
 import '../../ui-base/ui_kit.dart';
+import '../collect/collect_state.dart';
+import '../shared/tile_config.dart';
+import '../shared/tile_wall_connected.dart';
+import 'enrich_state.dart';
 import 'stage_detail_page.dart';
 
 /// 任务视觉档案：专属饱和色 + 简洁语义字符（封面面身份锚定）。

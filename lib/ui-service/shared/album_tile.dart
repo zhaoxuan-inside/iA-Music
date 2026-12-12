@@ -5,8 +5,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../library/library_state.dart';
 import 'cover.dart';
 

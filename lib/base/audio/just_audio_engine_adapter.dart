@@ -11,8 +11,8 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart'
     show MediaItem;
 
-import '../../abstract/models/playback.dart';
 import '../../abstract/contracts/engine_port.dart';
+import '../../abstract/models/playback.dart';
 import 'audio_bootstrap.dart';
 
 class JustAudioEngineAdapter implements EnginePort {

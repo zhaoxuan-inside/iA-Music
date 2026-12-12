@@ -3,9 +3,9 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
 import '../motion/wp_motion.dart';
+import '../theme/design_tokens.dart';
 import 'format.dart';
 
 /// WP 直角 chip：细线描边，选中时 accent 描边 + accent 字。

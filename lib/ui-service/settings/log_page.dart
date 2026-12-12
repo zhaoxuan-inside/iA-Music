@@ -15,8 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../shared/diagnostics_state.dart';
 import '../../ui-base/ui_kit.dart';
+import '../shared/diagnostics_state.dart';
 
 class LogPage extends ConsumerStatefulWidget {
   const LogPage({super.key});
@@ -86,8 +86,6 @@ class _LogPageState extends ConsumerState<LogPage> {
       final savedPath = await FilePicker.saveFile(
         dialogTitle: '导出日志',
         fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: const ['log', 'txt'],
         bytes: bytes,
       );
       if (!mounted) {

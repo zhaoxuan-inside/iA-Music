@@ -5,9 +5,9 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/abstract/repository/library_repository.dart';
 import 'package:ia_music/base/storage/database.dart';
-import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/service/library/scan_service.dart';
 
 void main() {

@@ -7,17 +7,17 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/abstract/repository/library_repository.dart';
-import 'package:ia_music/abstract/repository/vector_repository.dart';
-import 'package:ia_music/app/config/embedding_config.dart';
-import 'package:ia_music/base/storage/database.dart';
-import 'package:ia_music/abstract/models/track.dart';
-import 'package:ia_music/abstract/models/errors.dart';
 import 'package:ia_music/abstract/contracts/asr_port.dart';
 import 'package:ia_music/abstract/contracts/embedding_port.dart';
 import 'package:ia_music/abstract/contracts/fingerprint_port.dart';
 import 'package:ia_music/abstract/contracts/lyrics_port.dart';
+import 'package:ia_music/abstract/models/errors.dart';
+import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/abstract/repository/library_repository.dart';
+import 'package:ia_music/abstract/repository/vector_repository.dart';
+import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/base/network/acoustid_client.dart';
+import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/service/enrich/enrichment_service.dart';
 
 /// 按查询内容路由：含「坏」→ 抛网络错；含「投名状」→ 3 条同键高置信候选；

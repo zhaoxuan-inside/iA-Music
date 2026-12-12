@@ -4,10 +4,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../ui-base/layout/hub_scaffold.dart';
 import '../../../ui-base/theme/design_tokens.dart';
 import '../../shared/media_state.dart';
 import '../playback_state.dart';
-import '../../../ui-base/layout/hub_scaffold.dart';
 
 /// 歌词屏（pivot 第 1 屏）。
 class NpLyricsPane extends ConsumerStatefulWidget {

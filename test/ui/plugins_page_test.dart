@@ -5,13 +5,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/plugin_core/plugin_manifest.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
 import 'package:ia_music/ui-base/theme/design_tokens.dart';
-import 'package:ia_music/abstract/plugin_core/plugin_manifest.dart';
-import 'package:ia_music/ui-service/plugins/plugin_state.dart';
-import 'package:ia_music/ui-service/shared/tile_config.dart';
-import 'package:ia_music/ui-service/plugins/plugins_page.dart';
 import 'package:ia_music/ui-base/ui_kit.dart';
+import 'package:ia_music/ui-service/plugins/plugin_state.dart';
+import 'package:ia_music/ui-service/plugins/plugins_page.dart';
+import 'package:ia_music/ui-service/shared/tile_config.dart';
 
 InstalledPlugin _plugin({
   required String id,

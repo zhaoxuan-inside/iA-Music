@@ -5,8 +5,8 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import 'cover.dart';
 
 /// 封面 + 可选的黑胶倒影。倒影不是装饰：它把方形封面「放」在黑底上，

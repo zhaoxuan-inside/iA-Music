@@ -8,11 +8,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
-import 'playback_state.dart';
-import '../shared/cover.dart';
 import '../../ui-base/motion/wp_motion.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/ui_kit.dart';
+import '../shared/cover.dart';
+import 'playback_state.dart';
 
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({required this.onOpen, super.key});

@@ -10,10 +10,10 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../abstract/plugin_core/default_plugins.dart';
 import '../../abstract/plugin_core/plugin_manifest.dart';
 import '../../abstract/plugin_core/plugin_registry.dart';
+import '../../app/providers.dart';
 import '../shared/diagnostics_state.dart';
 
 /// UI 可见的插件类型（UI 禁 import plugins——类型经 state 门面）。

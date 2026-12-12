@@ -5,8 +5,8 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../abstract/models/lyrics.dart';
+import '../../app/providers.dart';
 
 /// 封面决议结果。键含 coverPath：DB 缓存位变化 → 新键 → 重新决议。
 /// keepAlive：决议一次全会话复用——autoDispose 会在滚动中反复建/销，

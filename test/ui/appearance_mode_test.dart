@@ -9,21 +9,21 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/models/playback.dart';
+import 'package:ia_music/abstract/models/playlist.dart';
+import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/app/app.dart';
 import 'package:ia_music/app/providers.dart';
 import 'package:ia_music/base/storage/database.dart' show IaDatabase;
 import 'package:ia_music/ui-base/theme/design_tokens.dart';
-import 'package:ia_music/abstract/models/playback.dart';
-import 'package:ia_music/abstract/models/playlist.dart';
-import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/ui-service/collect/collect_state.dart';
 import 'package:ia_music/ui-service/enrich/enrich_state.dart';
 import 'package:ia_music/ui-service/library/library_state.dart';
 import 'package:ia_music/ui-service/listen/listen_state.dart';
-import 'package:ia_music/ui-service/shared/media_state.dart';
 import 'package:ia_music/ui-service/play/playback_state.dart';
 import 'package:ia_music/ui-service/playlists/playlist_state.dart';
 import 'package:ia_music/ui-service/settings/settings_state.dart';
+import 'package:ia_music/ui-service/shared/media_state.dart';
 import 'package:ia_music/ui-service/shared/tile_config.dart';
 
 class _MutableSettings extends SettingsController {

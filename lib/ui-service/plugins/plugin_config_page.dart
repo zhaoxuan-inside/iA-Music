@@ -8,14 +8,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app_routes.dart' show openPlatformSearch;
 import '../../app/config/collect_config.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../collect/collect_state.dart';
-import 'plugin_state.dart';
-import '../../app/app_routes.dart' show openPlatformSearch;
 import '../../ui-base/ui_kit.dart';
+import '../collect/collect_state.dart';
 import 'plugin_login_pages.dart';
+import 'plugin_state.dart';
 
 class PluginConfigPage extends ConsumerStatefulWidget {
   const PluginConfigPage({required this.pluginId, super.key});

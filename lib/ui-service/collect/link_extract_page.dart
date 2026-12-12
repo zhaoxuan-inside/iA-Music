@@ -10,10 +10,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
-import 'collect_state.dart';
 import '../../ui-base/layout/sub_header.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/ui_kit.dart';
+import 'collect_state.dart';
 import 'link_extract_picker.dart';
 
 /// 超过这个行数的插件链接批量跳过预览勾选——百行批量粘贴不因逐条

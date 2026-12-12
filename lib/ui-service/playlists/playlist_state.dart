@@ -3,9 +3,9 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../abstract/models/playlist.dart';
 import '../../abstract/models/track.dart';
+import '../../app/providers.dart';
 
 final playlistListProvider = StreamProvider<List<Playlist>>(
     (ref) => ref.watch(playlistRepoProvider).watchPlaylists());

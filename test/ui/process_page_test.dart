@@ -10,15 +10,15 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ia_music/app/theme/app_theme.dart';
-import 'package:ia_music/ui-base/theme/design_tokens.dart';
-import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
+import 'package:ia_music/app/theme/app_theme.dart';
+import 'package:ia_music/base/storage/database.dart';
+import 'package:ia_music/ui-base/theme/design_tokens.dart';
 import 'package:ia_music/ui-service/collect/collect_state.dart';
 import 'package:ia_music/ui-service/enrich/enrich_state.dart';
 import 'package:ia_music/ui-service/enrich/process_failures.dart';
-import 'package:ia_music/ui-service/shared/tile_config.dart';
 import 'package:ia_music/ui-service/enrich/process_page.dart';
+import 'package:ia_music/ui-service/shared/tile_config.dart';
 
 CollectTaskRow _row(int id, String title, CollectStatusCol status,
         int progress,

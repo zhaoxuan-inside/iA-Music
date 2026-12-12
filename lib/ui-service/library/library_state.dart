@@ -3,8 +3,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../abstract/models/track.dart';
+import '../../app/providers.dart';
 import 'letter.dart';
 
 final tracksProvider = StreamProvider.family<List<Track>, TrackSort>((ref, sort) {

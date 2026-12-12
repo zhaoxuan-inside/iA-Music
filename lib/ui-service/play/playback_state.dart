@@ -5,9 +5,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/providers.dart';
 import '../../abstract/models/playback.dart';
 import '../../abstract/models/track.dart';
+import '../../app/providers.dart';
 import '../../service/playback/playback_service.dart';
 
 class PlaybackController extends Notifier<PlaybackSnapshot> {

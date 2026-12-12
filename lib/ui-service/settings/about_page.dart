@@ -13,10 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/config/app_info.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../shared/diagnostics_state.dart';
-import 'settings_state.dart';
 import '../../ui-base/ui_kit.dart';
+import '../shared/diagnostics_state.dart';
 import 'log_page.dart';
+import 'settings_state.dart';
 
 /// 关于子页。
 class AboutSubPage extends ConsumerWidget {

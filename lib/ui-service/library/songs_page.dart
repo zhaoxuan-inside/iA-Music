@@ -10,16 +10,16 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
-import 'library_state.dart';
-import '../play/playback_state.dart';
-import '../shared/actions.dart';
-import '../shared/search_action.dart';
-import '../shared/cover.dart';
 import '../../app/app_routes.dart';
 import '../../ui-base/motion/wp_motion.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/ui_kit.dart';
+import '../play/playback_state.dart';
+import '../shared/actions.dart';
+import '../shared/cover.dart';
+import '../shared/search_action.dart';
+import 'library_state.dart';
 
 /// 列表槽位定高（封面 48 + 上下 12 边距；组头 / 音乐页入口同槽）。
 const double _slotH = 72;

@@ -4,15 +4,15 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
+import '../detail/detail_page.dart';
 import '../library/library_state.dart';
 import '../listen/listen_state.dart';
 import '../playlists/playlist_state.dart';
-import '../shared/search_action.dart';
-import '../detail/detail_page.dart';
 import '../search/search_page.dart';
-import '../../ui-base/ui_kit.dart';
+import '../shared/search_action.dart';
 import 'collection_page.dart';
 
 class MusicMenuPage extends ConsumerWidget {

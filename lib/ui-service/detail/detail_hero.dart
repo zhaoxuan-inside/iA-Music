@@ -5,8 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../shared/ambient.dart';
 
 /// 详情页头部（专辑/艺人/歌单/流派四型同壳）。

@@ -7,10 +7,10 @@ library;
 import 'dart:io';
 
 import '../../base/storage/database.dart';
-import '../models/track.dart';
-import '../models/errors.dart';
 import '../contracts/cover_port.dart';
 import '../contracts/metadata_port.dart';
+import '../models/errors.dart';
+import '../models/track.dart';
 
 class CoverChain {
   CoverChain({

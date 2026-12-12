@@ -11,8 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../ui-base/theme/design_tokens.dart';
-import '../collect/collect_state.dart';
 import '../../ui-base/ui_kit.dart';
+import '../collect/collect_state.dart';
 
 /// 已启用的音频源插件句柄（登录页按 id 从 provider 拿，路由只传 id）。
 Future<SourcePluginHandle?> _handleOf(WidgetRef ref, String pluginId) async {

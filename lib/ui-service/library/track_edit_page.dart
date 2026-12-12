@@ -16,13 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../app/providers.dart';
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
-import '../shared/media_state.dart';
-import '../shared/cover.dart';
+import '../../app/providers.dart';
 import '../../ui-base/layout/sub_header.dart';
+import '../../ui-base/theme/design_tokens.dart';
 import '../../ui-base/ui_kit.dart';
+import '../shared/cover.dart';
+import '../shared/media_state.dart';
 
 /// 编辑歌曲信息页（长按菜单「编辑歌曲信息…」直达）。
 class TrackEditPage extends ConsumerStatefulWidget {

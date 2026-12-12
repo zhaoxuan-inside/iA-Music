@@ -11,8 +11,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../../abstract/models/errors.dart';
 import '../../abstract/contracts/lyrics_port.dart';
+import '../../abstract/models/errors.dart';
 
 class LrclibAdapter implements LyricTextSearchPort {
   LrclibAdapter({HttpClient? client});

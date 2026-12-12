@@ -7,8 +7,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../../app/config/acoustid_config.dart';
 import '../../abstract/models/errors.dart';
+import '../../app/config/acoustid_config.dart';
 
 class AcoustidMatch {
   const AcoustidMatch({

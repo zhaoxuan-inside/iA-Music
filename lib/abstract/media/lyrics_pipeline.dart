@@ -13,11 +13,11 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 
 import '../../base/storage/database.dart';
-import '../models/lyrics.dart';
-import '../models/track.dart';
-import '../models/errors.dart';
 import '../contracts/lyrics_port.dart';
 import '../contracts/metadata_port.dart';
+import '../models/errors.dart';
+import '../models/lyrics.dart';
+import '../models/track.dart';
 
 class LyricsPipeline {
   LyricsPipeline({

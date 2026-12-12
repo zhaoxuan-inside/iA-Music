@@ -9,14 +9,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ia_music/abstract/settings/settings_service.dart';
 import 'package:ia_music/app/providers.dart';
 import 'package:ia_music/app/theme/app_theme.dart';
 import 'package:ia_music/ui-base/theme/design_tokens.dart';
-import 'package:ia_music/abstract/settings/settings_service.dart';
-import 'package:ia_music/ui-service/shared/diagnostics_state.dart';
-import 'package:ia_music/ui-service/settings/settings_state.dart';
 import 'package:ia_music/ui-base/widgets/wp_switch.dart';
 import 'package:ia_music/ui-service/settings/about_page.dart';
+import 'package:ia_music/ui-service/settings/settings_state.dart';
+import 'package:ia_music/ui-service/shared/diagnostics_state.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class _MemSettings implements SettingsService {

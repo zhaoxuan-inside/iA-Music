@@ -4,8 +4,8 @@ library;
 
 import 'dart:io';
 
-import '../../abstract/models/track.dart';
 import '../../abstract/media/cover_chain.dart';
+import '../../abstract/models/track.dart';
 import 'built_in_plugin.dart';
 
 class CoverPlugin extends BuiltInPlugin {

@@ -9,19 +9,19 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../abstract/models/track.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../../abstract/models/track.dart';
+import '../../ui-base/ui_kit.dart';
 import '../library/library_state.dart';
+import '../library/track_edit_page.dart';
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
+import '../playlists/playlist_edit.dart';
 import '../playlists/playlist_state.dart';
+import '../search/search_page.dart';
 import '../shared/actions.dart';
 import '../shared/album_tile.dart';
-import '../library/track_edit_page.dart';
-import '../playlists/playlist_edit.dart';
-import '../search/search_page.dart';
-import '../../ui-base/ui_kit.dart';
 import 'detail_hero.dart';
 import 'detail_rows.dart';
 

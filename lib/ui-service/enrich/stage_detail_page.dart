@@ -8,18 +8,18 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../abstract/models/track.dart';
 import '../../app/config/asr_config.dart';
 import '../../app/config/embedding_config.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import '../../abstract/models/track.dart';
-import 'enrich_state.dart';
+import '../../ui-base/ui_kit.dart';
 import '../library/library_state.dart';
-import 'process_failures.dart';
 import '../shared/asr_model_sheet.dart';
 import '../shared/embedding_model_sheet.dart';
-import '../../ui-base/ui_kit.dart';
 import '../shared/process_detail_view.dart';
+import 'enrich_state.dart';
+import 'process_failures.dart';
 
 /// 阶段 UI 展示名：将内部表征术语映射为面向用户的白话名称。
 String stageDisplayName(String stage) => switch (stage) {

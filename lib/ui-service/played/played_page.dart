@@ -7,16 +7,15 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../ui-base/theme/design_tokens.dart';
 import '../../abstract/models/track.dart';
+import '../../ui-base/theme/design_tokens.dart';
+import '../../ui-base/ui_kit.dart';
 import '../listen/listen_state.dart';
 import '../play/playback_state.dart';
 import '../shared/actions.dart';
-import '../../ui-base/widgets/tile/live_tile.dart';
-import '../shared/tile_wall_connected.dart';
-import '../shared/search_action.dart';
 import '../shared/cover.dart';
-import '../../ui-base/ui_kit.dart';
+import '../shared/search_action.dart';
+import '../shared/tile_wall_connected.dart';
 
 class PlayedPage extends ConsumerWidget {
   const PlayedPage({super.key});

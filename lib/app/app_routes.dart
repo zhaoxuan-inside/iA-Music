@@ -9,12 +9,12 @@ library;
 import 'package:flutter/material.dart';
 
 import '../abstract/models/track.dart';
+import '../ui-base/layout/route.dart';
 import '../ui-service/collect/extract_tasks_page.dart';
 import '../ui-service/collect/link_extract_page.dart';
 import '../ui-service/collect/platform_search_page.dart';
 import '../ui-service/detail/detail_page.dart';
 import '../ui-service/enrich/process_page.dart';
-import '../ui-base/layout/route.dart';
 import '../ui-service/library/track_edit_page.dart';
 import '../ui-service/music/music_menu.dart';
 import '../ui-service/plugins/plugins_page.dart';

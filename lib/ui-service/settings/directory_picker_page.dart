@@ -10,8 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/config/collect_config.dart';
 import '../../ui-base/theme/design_tokens.dart';
-import 'scan_state.dart';
 import '../../ui-base/ui_kit.dart';
+import 'scan_state.dart';
 
 class DirectoryPickerPage extends ConsumerStatefulWidget {
   const DirectoryPickerPage({super.key});
