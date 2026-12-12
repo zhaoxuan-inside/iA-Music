@@ -10,7 +10,7 @@ import 'dart:convert';
 const int pluginApiVersion = 1;
 
 /// v1 已知能力；未知能力允许安装但不激活（诚实降级）。
-const Set<String> knownCapabilities = {'source'};
+const Set<String> knownCapabilities = {'source', 'cover'};
 
 class PluginManifest {
   const PluginManifest({

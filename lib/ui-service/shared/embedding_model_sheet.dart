@@ -45,7 +45,7 @@ Future<void> showEmbeddingModelSheet(
     ref.invalidate(enrichStagesProvider);
     if (context.mounted) {
       showWpToast(context,
-          title: '嵌入模型', message: '已切换：$label（重跑补全重算向量）');
+          title: '音频分析模型', message: '已切换：$label（重新运行分析后生效）');
     }
   }
 
@@ -70,7 +70,7 @@ Future<void> showEmbeddingModelSheet(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('嵌入模型',
+                Text('音频分析模型',
                     style: TextStyle(
                         fontSize: IaType.menu,
                         fontWeight: IaType.light,
@@ -78,12 +78,9 @@ Future<void> showEmbeddingModelSheet(
                 const SizedBox(height: IaSpacing.xs),
                 Text(
                     current == kEmbeddingModel
-                        ? '内置 YAMNet · $kEmbeddingModel'
-                        : '自定义 · $current',
+                        ? '当前：内置默认模型'
+                        : '当前：自定义模型',
                     style: TextStyle(fontSize: 13, color: context.ia.textMid)),
-                Text('需兼容 YAMNet 口径（15600 输入 / 1024 维输出）',
-                    style:
-                        TextStyle(fontSize: 11.5, color: context.ia.textLow)),
               ],
             ),
           ),
@@ -109,12 +106,12 @@ Future<void> showEmbeddingModelSheet(
                         ),
                         title: Text(
                             row.id == kEmbeddingModel
-                                ? '内置 YAMNet · $kEmbeddingModel'
-                                : '自定义 · ${row.id}',
+                                ? '内置默认模型'
+                                : '自定义模型',
                             style: TextStyle(
                                 fontSize: 14.5, color: context.ia.textHi)),
                         subtitle: Text(
-                            '${row.url} · ${(row.sizeBytes / 1048576).toStringAsFixed(1)}MB',
+                            '${(row.sizeBytes / 1048576).toStringAsFixed(1)} MB',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -124,8 +121,8 @@ Future<void> showEmbeddingModelSheet(
                           await activate(
                               row.id == kEmbeddingModel ? '' : row.id,
                               row.id == kEmbeddingModel
-                                  ? '内置 YAMNet'
-                                  : row.id);
+                                  ? '内置默认模型'
+                                  : '自定义模型');
                         },
                         trailing: row.id == kEmbeddingModel
                             ? null
@@ -146,8 +143,8 @@ Future<void> showEmbeddingModelSheet(
                                   ref.invalidate(enrichStagesProvider);
                                   if (context.mounted) {
                                     showWpToast(context,
-                                        title: '嵌入模型',
-                                        message: '已删除：${row.id}');
+                                        title: '音频分析模型',
+                                        message: '已删除自定义模型');
                                   }
                                 },
                               ),
@@ -158,8 +155,7 @@ Future<void> showEmbeddingModelSheet(
             ),
           ),
           ListTile(
-            title: const Text('更换模型文件（本地 .tflite）'),
-            subtitle: const Text('按内容哈希登记为自定义模型'),
+            title: const Text('导入本地模型文件'),
             onTap: () async {
               Navigator.of(sheetCtx).pop();
               final files = await FilePicker.pickFiles(
@@ -179,7 +175,7 @@ Future<void> showEmbeddingModelSheet(
                     sizeBytes: bytes.length,
                     source: 'local:${path.split('/').last}');
                 if (saved == null) {
-                  throw Exception('模型落盘失败');
+                  throw Exception('模型保存失败');
                 }
                 await settings.setString(kEmbeddingModelActiveKey, id);
                 ref.invalidate(activeModelIdProvider);
@@ -187,22 +183,21 @@ Future<void> showEmbeddingModelSheet(
                 ref.invalidate(enrichStagesProvider);
                 if (context.mounted) {
                   showWpToast(context,
-                      title: '嵌入模型', message: '已切换：$id（重跑补全重算向量）');
+                      title: '音频分析模型', message: '已切换为自定义模型（重新运行分析后生效）');
                 }
               } on Object catch (e) {
                 if (context.mounted) {
                   showWpToast(context,
-                      title: '嵌入模型 · 更换失败', message: '$e', isError: true);
+                      title: '音频分析模型 · 更换失败', message: '$e', isError: true);
                 }
               }
             },
           ),
           ListTile(
-            title: const Text('恢复内置 YAMNet'),
-            subtitle: const Text('旧自定义向量保留，不再使用'),
+            title: const Text('恢复默认模型'),
             onTap: () async {
               Navigator.of(sheetCtx).pop();
-              await activate('', '内置 YAMNet');
+              await activate('', '内置默认模型');
             },
           ),
         ],

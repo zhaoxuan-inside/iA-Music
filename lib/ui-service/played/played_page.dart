@@ -28,9 +28,8 @@ class PlayedPage extends ConsumerWidget {
 
     return HubPage(
       header: const PageHeader(
-        kicker: '回访率最高',
+        kicker: '',
         title: '常听与历史',
-        subtitle: '按播放次数排序 · 点封面立即播放',
         trailing: SearchAction(),
       ),
       children: [
@@ -58,7 +57,7 @@ class PlayedPage extends ConsumerWidget {
           ),
         const SizedBox(height: IaSpacing.xxl),
         SectionHead(
-            label: '最近播放 · History',
+            label: '最近播放',
             meta: recent.isEmpty ? null : '${recent.length} 首单曲'),
         const SizedBox(height: IaSpacing.m),
         if (recent.isEmpty)

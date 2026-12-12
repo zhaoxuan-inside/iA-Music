@@ -41,10 +41,23 @@ class VectorDao extends DatabaseAccessor<IaDatabase> with _$VectorDaoMixin {
   /// 全量向量（相似检索一次性载入内存索引；按 model+kind 过滤，
   /// 换模型/跨种类不混用）。
   Future<List<TrackVectorRow>> allVectors(String model,
-      {String kind = 'audio'}) =>
+          {String kind = 'audio'}) =>
       (select(trackVectors)
             ..where((v) => v.model.equals(model) & v.kind.equals(kind)))
           .get();
+
+  /// 实时监听某 (model, kind) 已完成向量的 trackId 集合（仅读主键列，零 blob 开销）。
+  Stream<Set<int>> watchVectorTrackIds(String model, {String kind = 'audio'}) =>
+      (selectOnly(trackVectors)
+            ..addColumns([trackVectors.trackId])
+            ..where(trackVectors.model.equals(model) &
+                trackVectors.kind.equals(kind)))
+          .watch()
+          .map((rows) => {
+                for (final r in rows)
+                  if (r.read(trackVectors.trackId) != null)
+                    r.read(trackVectors.trackId)!,
+              });
 
   /// 待算池：存活曲目 ∩ 无该 model 向量 ∩ 向量连续失败 <3，最旧优先。
   /// LEFT JOIN 按 (track_id, model) 定位缺口——补全完的曲目也要向量，

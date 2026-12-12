@@ -13,6 +13,7 @@ import 'package:ia_music/app/config/embedding_config.dart';
 import 'package:ia_music/base/storage/database.dart';
 import 'package:ia_music/abstract/models/track.dart';
 import 'package:ia_music/abstract/models/errors.dart';
+import 'package:ia_music/abstract/contracts/asr_port.dart';
 import 'package:ia_music/abstract/contracts/embedding_port.dart';
 import 'package:ia_music/abstract/contracts/fingerprint_port.dart';
 import 'package:ia_music/abstract/contracts/lyrics_port.dart';
@@ -185,8 +186,10 @@ void main() {
     // 指纹链 400 软失败 → 文字链接管：无候选/采纳路径照常结论
     expect(ok, 1);
     expect(completed, 2);
-    expect(soft, hasLength(3), reason: '每曲一次指纹链软失败记录');
-    expect(soft.first, contains('400'));
+    final fpSoft = soft.where((s) => s.startsWith('指纹识别')).toList();
+    expect(fpSoft, hasLength(3), reason: '每曲一次指纹链软失败记录');
+    expect(fpSoft.first, contains('400'));
+    expect(soft.any((s) => s.startsWith('歌词/元数据补全 · 好听的歌')), isTrue);
     final t = await trackByTitle('投名状 (Live)');
     expect(t.artist, '歌手', reason: '文字链接管后采纳不受指纹链影响');
   });
@@ -216,8 +219,9 @@ void main() {
     // 首曲即禁用指纹链：AcoustID 只被打 1 次（不再逐曲浪费指纹+HTTP，
     // 千首级全库 = 小时级纯浪费）；文字链接管照常推进与采纳。
     expect(hits, 1, reason: 'key 无效 → 会话级禁用，后续曲目直走文字链');
-    expect(soft, hasLength(1), reason: '只记一次软失败，不逐曲刷屏');
-    expect(soft.single, contains('key 无效'));
+    final fpSoft = soft.where((s) => s.startsWith('指纹识别')).toList();
+    expect(fpSoft, hasLength(1), reason: '只记一次软失败，不逐曲刷屏');
+    expect(fpSoft.single, contains('key 无效'));
     expect(ok, 1);
     expect(completed, 2);
     final t = await trackByTitle('投名状 (Live)');
@@ -352,6 +356,26 @@ void main() {
     // 好听的歌/投名状：文字链确认无（搜索不到归入失败×2）；坏掉的歌：网络错未结案（失败桶）
     expect((album.done, album.failed, album.total), (0, 3, 3));
   });
+
+  test('歌词兜底：在线无匹配时走 AsrPort 音频转文字并落库', () async {
+    final asr = _FakeAsrPort('[00:00.00] 你好世界');
+    final svc = EnrichmentService(
+      LibraryRepository(db),
+      VectorRepository(db),
+      _FakeLyrics(),
+      cacheDir: cacheDir.path,
+      asrPort: asr,
+    );
+    final (ok, completed) = await svc.enrichPending(limit: 20);
+    expect(ok, 1, reason: '投名状(在线元数据)采纳；好听的歌元数据未命中但独立歌词队列走 ASR 兜底');
+    expect(completed, 2);
+    expect(asr.calls, 1);
+    final good = await trackByTitle('好听的歌');
+    final meta = await db.lyricsDao.metaOf(good.id);
+    expect(meta, isNotNull);
+    expect(meta!.kind, 'online');
+    expect(File(meta.lrcPath!).readAsStringSync(), '[00:00.00] 你好世界');
+  });
 }
 
 /// 假嵌入端口：确定性向量；failAll=曲目级失败（抛错），returnNull=端口级不可用。
@@ -384,5 +408,17 @@ class _FakeFpPort implements FingerprintPort {
   Future<AudioFingerprint?> fingerprint(String path,
       {required int durationMs}) async {
     return AudioFingerprint(fingerprint: 'FPBASE64', durationMs: durationMs);
+  }
+}
+
+class _FakeAsrPort implements AsrPort {
+  _FakeAsrPort(this.text);
+  final String? text;
+  int calls = 0;
+
+  @override
+  Future<String?> transcribeToLrc(String path, {required int durationMs}) async {
+    calls++;
+    return text;
   }
 }

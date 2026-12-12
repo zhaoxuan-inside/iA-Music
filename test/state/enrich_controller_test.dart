@@ -126,7 +126,7 @@ void main() {
 
     final st = container.read(enrichProvider);
     expect(st.running, isFalse);
-    expect(st.lastSummary, contains('补全完成'));
+    expect(st.lastSummary, contains('整理完成'));
     final row = await (db.select(db.tracks)
           ..where((t) => t.title.equals('待补的歌')))
         .getSingle();
@@ -189,7 +189,7 @@ void main() {
 
     final st = container.read(enrichProvider);
     expect(st.running, isFalse);
-    expect(st.lastSummary, contains('向量 1/1'),
+    expect(st.lastSummary, contains('听感 1/1'),
         reason: '元数据轮后向量轮接棒，汇总带向量计数');
     expect(
         await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 0,
@@ -223,9 +223,9 @@ void main() {
 
     final st = container.read(enrichProvider);
     expect(st.running, isFalse);
-    expect(st.lastSummary, contains('向量中断'),
+    expect(st.lastSummary, contains('整理中断'),
         reason: '模型不可用给明确中断原因（0/0/0「一直没执行」的根治）');
-    expect(st.lastSummary, contains('嵌入模型不可用'));
+    expect(st.lastSummary, contains('听感分析暂不可用'));
     expect(await db.vectorDao.countWithoutVector(model: kEmbeddingModel), 1,
         reason: '不消耗向量池（未逐曲烧解码）');
   });
@@ -253,9 +253,9 @@ void main() {
     await container.read(enrichProvider.notifier).resumeIfNeeded();
 
     final st = container.read(enrichProvider);
-    expect(st.lastSummary, contains('补全完成'),
+    expect(st.lastSummary, contains('整理完成'),
         reason: '端口缺失（测试宿主等）→ 向量段静默跳过，不出假中断');
-    expect(st.lastSummary, isNot(contains('向量中断')));
+    expect(st.lastSummary, isNot(contains('整理中断')));
     expect(
         diagRecords.where((r) => r.startsWith('补全向量中断')), isEmpty);
   });

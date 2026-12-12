@@ -125,10 +125,10 @@ class _PureTileWallState extends State<PureTileWall> {
   /// 落盘串行链（并发 patch 读旧快照会互相覆盖）。
   Future<void> _writeChain = Future.value();
 
-  /// 当前被拖拽的磁贴（自身过渡时长取零，跟手 1:1 移动；邻居走 spring）。
+  /// 当前被拖拽的磁贴（像素偏移走 ValueNotifier + GPU Transform，不触发全墙重排）。
   String? _dragTileId;
   Offset? _dragStartPos;
-  Offset _dragPixelDelta = Offset.zero;
+  final ValueNotifier<Offset> _dragPixelDelta = ValueNotifier<Offset>(Offset.zero);
 
   /// 墙级边缘容差拖拽状态（接住落在磁贴外缘 spacing 缝隙里的缩放手势）。
   final GlobalKey _stackKey = GlobalKey();
@@ -140,6 +140,12 @@ class _PureTileWallState extends State<PureTileWall> {
   int _lastColumns = 2;
   double _lastUnit = 100;
   Map<String, TileItemConfig> _lastPageCfg = const {};
+
+  @override
+  void dispose() {
+    _dragPixelDelta.dispose();
+    super.dispose();
+  }
 
   ({String tileId, String grip, TileItemConfig start})? _hitEdgeSlop(
       Offset global) {
@@ -295,7 +301,7 @@ class _PureTileWallState extends State<PureTileWall> {
               child: Row(children: [
                 Expanded(
                   child: Text(
-                      '编辑中 · 拖角/边缩放 · 拖磁贴换位 · 点磁贴换底色 · 点空白退出',
+                      '编辑模式',
                       style: TextStyle(
                           fontSize: 12.5, color: context.ia.textMid)),
                 ),
@@ -443,22 +449,12 @@ class _PureTileWallState extends State<PureTileWall> {
     final isDragging = _dragTileId == spec.tileId;
     final step = unit + widget.spacing;
     final left = isDragging && _dragStartPos != null
-        ? (_dragStartPos!.dx + _dragPixelDelta.dx)
-            .clamp(0.0, (columns - pl.w) * step)
+        ? _dragStartPos!.dx
         : pl.x * step;
     final top = isDragging && _dragStartPos != null
-        ? math.max(0.0, _dragStartPos!.dy + _dragPixelDelta.dy)
+        ? _dragStartPos!.dy
         : pl.y * step;
-    return AnimatedPositioned(
-      key: ValueKey('${widget.pageId}-${spec.tileId}'),
-      duration: isDragging
-          ? Duration.zero
-          : const Duration(milliseconds: 420),
-      curve: const Cubic(0.34, 1.22, 0.42, 1), // 轻微过冲：水面磁贴手感
-      left: left,
-      top: top,
-      width: pl.w * unit + (pl.w - 1) * widget.spacing,
-      height: pl.h * unit + (pl.h - 1) * widget.spacing,
+    final tileChild = RepaintBoundary(
       child: _LiveTile(
         pageId: widget.pageId,
         index: i,
@@ -484,19 +480,45 @@ class _PureTileWallState extends State<PureTileWall> {
             if (active) {
               _dragTileId = spec.tileId;
               _dragStartPos = Offset(pl.x * step, pl.y * step);
-              _dragPixelDelta = Offset.zero;
+              _dragPixelDelta.value = Offset.zero;
             } else {
               _dragTileId = null;
               _dragStartPos = null;
-              _dragPixelDelta = Offset.zero;
+              _dragPixelDelta.value = Offset.zero;
             }
           });
         },
         onDragPixelDelta: (delta) {
-          setState(() => _dragPixelDelta = delta);
+          _dragPixelDelta.value = delta;
         },
         onPatchColor: (argb) => _patchColor(spec.tileId, argb),
       ),
+    );
+    return AnimatedPositioned(
+      key: ValueKey('${widget.pageId}-${spec.tileId}'),
+      duration: isDragging ? Duration.zero : IaMotion.tileSqueeze,
+      curve: IaMotion.tileSqueezeCurve,
+      left: left,
+      top: top,
+      width: pl.w * unit + (pl.w - 1) * widget.spacing,
+      height: pl.h * unit + (pl.h - 1) * widget.spacing,
+      child: isDragging && _dragStartPos != null
+          ? ValueListenableBuilder<Offset>(
+              valueListenable: _dragPixelDelta,
+              builder: (_, delta, child) {
+                final dx = (_dragStartPos!.dx + delta.dx)
+                        .clamp(0.0, (columns - pl.w) * step) -
+                    _dragStartPos!.dx;
+                final dy =
+                    math.max(0.0, _dragStartPos!.dy + delta.dy) - _dragStartPos!.dy;
+                return Transform.translate(
+                  offset: Offset(dx, dy),
+                  child: child,
+                );
+              },
+              child: tileChild,
+            )
+          : tileChild,
     );
   }
 }
@@ -776,8 +798,13 @@ class _LiveTileState extends State<_LiveTile>
               ],
             );
 
-      final content = widget.editing
-          ? body // 编辑态：抖动 body（拖拽路由层在 Stack 上层接管）
+      final customColor = widget.geom.colorArgb == null
+          ? null
+          : Color(widget.geom.colorArgb!);
+      final content = TileCustomColorScope(
+        customColor: customColor,
+        child: widget.editing
+            ? body // 编辑态：抖动 body（拖拽路由层在 Stack 上层接管）
           : Listener(
               // 3s 持守计时走 Raw Listener（不进手势竞技场）：短长按菜单
               // （~500ms，页面级）与编辑长按（3s）互不吞——满 3s 时若菜单
@@ -821,7 +848,8 @@ class _LiveTileState extends State<_LiveTile>
                       },
                 child: body,
               ),
-            );
+            ),
+      );
 
       return Stack(
         children: [
@@ -902,49 +930,63 @@ class _LiveTileState extends State<_LiveTile>
           children: [
             Padding(
               padding: const EdgeInsets.all(IaSpacing.l),
-              child: Text('磁贴底色 · ${widget.spec.tileId}',
+              child: Text('选择底色',
                   style: TextStyle(
                       fontSize: IaType.menu,
                       fontWeight: IaType.light,
                       color: context.ia.textHi)),
             ),
-            Wrap(
-              spacing: IaSpacing.m,
-              runSpacing: IaSpacing.m,
-              children: [
-                for (final (label, argb) in options)
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.of(sheetCtx).pop();
-                      widget.onPatchColor(argb);
-                    },
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: argb == null
-                                ? Theme.of(sheetCtx)
-                                    .extension<IaPalette>()!
-                                    .accent
-                                : Color(argb),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: context.ia.hairlineStrong),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: IaSpacing.l),
+              child: Wrap(
+                spacing: IaSpacing.m,
+                runSpacing: IaSpacing.m,
+                children: [
+                  for (final (label, argb) in options)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(sheetCtx).pop();
+                        widget.onPatchColor(argb);
+                      },
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: argb == null
+                                  ? Theme.of(sheetCtx)
+                                      .extension<IaPalette>()!
+                                      .accent
+                                  : Color(argb),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: context.ia.hairlineStrong),
+                            ),
+                            alignment: Alignment.center,
+                            child: argb == widget.geom.colorArgb
+                                ? Icon(Icons.check,
+                                    size: 18,
+                                    color: (argb == null
+                                                ? Theme.of(sheetCtx)
+                                                    .extension<IaPalette>()!
+                                                    .accent
+                                                : Color(argb))
+                                            .computeLuminance() >
+                                        0.5
+                                        ? Colors.black
+                                        : Colors.white)
+                                : null,
                           ),
-                          alignment: Alignment.center,
-                          child: Icon(Icons.check,
-                              size: 18, color: context.ia.onAccent),
-                        ),
-                        const SizedBox(height: IaSpacing.xs),
-                        Text(label,
-                            style: TextStyle(
-                                fontSize: 10.5, color: context.ia.textLow)),
-                      ],
+                          const SizedBox(height: IaSpacing.xs),
+                          Text(label,
+                              style: TextStyle(
+                                  fontSize: 10.5, color: context.ia.textLow)),
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: IaSpacing.xl),
           ],

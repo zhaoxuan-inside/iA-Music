@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/config/embedding_config.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
 import '../shared/diagnostics_state.dart';
@@ -16,11 +15,10 @@ import '../library/library_state.dart';
 import 'scan_state.dart';
 import '../../ui-base/widgets/scan_ring.dart';
 import '../../ui-base/widgets/tri_state_bar.dart';
-import '../shared/embedding_model_sheet.dart';
 import '../../ui-base/ui_kit.dart';
 import 'directory_picker_page.dart';
 
-/// 存储子页：音乐目录交互式管理（添加/移除/重扫）+ 曲库统计 + 索引状态。
+/// 存储子页：音乐文件夹管理（添加/移除/重扫）+ 曲库统计。
 class StorageSubPage extends ConsumerStatefulWidget {
   const StorageSubPage({super.key});
 
@@ -36,14 +34,7 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
     final count = ref.watch(trackCountProvider).value ?? 0;
     final roots = ref.watch(rootsProvider).value ?? const [];
     final scan = ref.watch(scanProvider);
-    final activeModelIdAsync =
-        ref.watch(activeModelIdProvider).value ?? kEmbeddingModel;
     final p = Theme.of(context).extension<IaPalette>()!;
-
-    /// 嵌入模型管理面：共享面板（components/mapped/embedding_model_sheet——
-    /// 存储页「嵌入模型」行与歌曲处理向量磁贴同款入口）：登记模型全列表
-    /// （点选切换）+ 更换本地 .tflite + 自定义删除 + 恢复内置。
-    Future<void> modelSheet() => showEmbeddingModelSheet(context, ref);
 
     Future<void> add() async {
       final ok =
@@ -88,20 +79,19 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
       showWpToast(context,
           title: '存储',
           message: result == 'exists'
-              ? '目录已存在 · 已重新扫描'
-              : '已添加目录并完成扫描');
+              ? '文件夹已存在，已重新扫描'
+              : '已添加文件夹并完成扫描');
     }
 
     return Scaffold(
       backgroundColor: context.ia.canvas,
       body: HubPage(
         header: const PageHeader(
-          kicker: '应用',
+          kicker: '设置',
           title: '存储',
-          subtitle: '音乐目录 · 曲库统计 · 扫描',
         ),
         children: [
-          const SectionLabel('音乐目录'),
+          const SectionLabel('音乐文件夹'),
           const SizedBox(height: IaSpacing.m),
           for (final r in roots)
             Material(
@@ -109,16 +99,11 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
               child: InkWell(
                 onLongPress: () => showWpMenu(context, title: r.path, items: [
                   (
-                    '移除此目录',
-                    () async {
-                      await ref.read(scanProvider.notifier).removeRoot(r.id);
-                      if (context.mounted) {
-                        showWpToast(context, title: '存储', message: '已移除：${r.path}');
-                      }
-                    },
+                    '移除此文件夹',
+                    () => unawaited(_confirmRemoveRoot(context, r.id, r.path)),
                   ),
                   (
-                    '立即重扫此目录',
+                    '立即重扫此文件夹',
                     () async {
                       setState(() => _busy = true);
                       try {
@@ -160,24 +145,49 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
                             style: TextStyle(
                                 fontSize: IaType.list, color: context.ia.textHi)),
                       ),
-                      Text('音乐目录',
+                      Text('音乐文件夹',
                           style:
                               TextStyle(fontSize: 13.5, color: context.ia.textLow)),
+                      const SizedBox(width: IaSpacing.xs),
+                      IconButton(
+                        icon: Icon(Icons.delete_outline,
+                            size: 18, color: context.ia.textLow),
+                        tooltip: '移除此文件夹',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 32, minHeight: 32),
+                        onPressed: _busy
+                            ? null
+                            : () => unawaited(
+                                _confirmRemoveRoot(context, r.id, r.path)),
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
           if (roots.isEmpty)
-            Text('尚未添加音乐目录——点下方按钮手动选择',
+            Text('尚未添加音乐文件夹——点下方按钮手动选择',
                 style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
           const SizedBox(height: IaSpacing.m),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton(
               onPressed: _busy ? null : add,
-              child: Text(_busy ? '扫描中…' : '＋ 添加音乐目录',
-                  style: TextStyle(fontSize: 14.5, color: context.ia.textHi)),
+              child: _busy
+                  ? Text('扫描中…',
+                      style:
+                          TextStyle(fontSize: 14.5, color: context.ia.textHi))
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add, size: 18, color: context.ia.textHi),
+                        const SizedBox(width: 6),
+                        Text('添加音乐文件夹',
+                            style: TextStyle(
+                                fontSize: 14.5, color: context.ia.textHi)),
+                      ],
+                    ),
             ),
           ),
           if (scan.scanning) ...[
@@ -193,48 +203,6 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
             ),
           ],
           const SizedBox(height: IaSpacing.xl),
-          const SectionLabel('嵌入模型'),
-          const SizedBox(height: IaSpacing.m),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: modelSheet,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: IaSpacing.m, vertical: IaSpacing.l),
-                decoration: BoxDecoration(
-                    border:
-                        Border(bottom: BorderSide(color: context.ia.hairline))),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('当前模型',
-                              style: TextStyle(
-                                  fontSize: IaType.list,
-                                  color: context.ia.textHi)),
-                          const SizedBox(height: IaSpacing.xs),
-                          Text(
-                              activeModelIdAsync == kEmbeddingModel
-                                  ? '内置 YAMNet · yamnet-1024-v1'
-                                  : '自定义 · $activeModelIdAsync',
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: context.ia.textLow)),
-                        ],
-                      ),
-                    ),
-                    Text('更换 ›',
-                        style: TextStyle(
-                            fontSize: 13.5, color: p.accent)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: IaSpacing.xl),
           const SectionLabel('曲库统计'),
           const SizedBox(height: IaSpacing.m),
           Container(
@@ -244,7 +212,7 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
                 border: Border(bottom: BorderSide(color: context.ia.hairline))),
             child: Row(
               children: [
-                Text('可用曲目',
+                Text('歌曲数量',
                     style:
                         TextStyle(fontSize: IaType.list, color: context.ia.textHi)),
                 const Spacer(),
@@ -323,13 +291,56 @@ class _StorageSubPageState extends ConsumerState<StorageSubPage> {
                         showWpToast(context, title: '存储', message: '全量重扫完成');
                       }
                     },
-              child: Text('⟳ 全量重扫',
-                  style: TextStyle(fontSize: 14.5, color: context.ia.textHi)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.refresh, size: 18, color: context.ia.textHi),
+                  const SizedBox(width: 6),
+                  Text('全量重扫',
+                      style:
+                          TextStyle(fontSize: 14.5, color: context.ia.textHi)),
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmRemoveRoot(
+      BuildContext context, int rootId, String path) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: context.ia.panel,
+        shape: const RoundedRectangleBorder(),
+        title: Text('移除音乐文件夹？',
+            style: TextStyle(
+                fontSize: 19,
+                fontWeight: IaType.light,
+                color: context.ia.textHi)),
+        content: Text(
+            '将从曲库移除「$path」下的歌曲和记录，本地文件不会被删除。',
+            style: TextStyle(
+                fontSize: 14.5, height: 1.5, color: context.ia.textMid)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('取消', style: TextStyle(color: context.ia.textLow)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('删除', style: TextStyle(color: context.ia.error)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(scanProvider.notifier).removeRoot(rootId);
+    if (context.mounted) {
+      showWpToast(context, title: '存储', message: '已移除：$path');
+    }
   }
 }
 

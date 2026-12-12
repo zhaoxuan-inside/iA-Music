@@ -86,7 +86,7 @@ class PluginsController extends Notifier<PluginsState> {
     } on Object catch (e, st) {
       unawaited(
           ref.read(diagnosticsProvider.notifier).record('插件管理', e, st));
-      state = state.copyWith(busy: false, message: '操作失败（详见诊断）');
+      state = state.copyWith(busy: false, message: '操作失败（详见系统日志）');
     }
   }
 

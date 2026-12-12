@@ -170,4 +170,7 @@ class LibraryRepository {
 
   Future<LyricsMetaRow?> lyricsMetaOf(int trackId) =>
       _db.lyricsDao.metaOf(trackId);
+
+  Stream<Set<int>> watchTrackIdsWithLyrics() =>
+      _db.lyricsDao.watchTrackIdsWithLyrics();
 }

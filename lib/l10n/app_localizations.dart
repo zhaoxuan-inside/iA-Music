@@ -130,7 +130,7 @@ abstract class S {
   /// No description provided for @tabTracks.
   ///
   /// In zh, this message translates to:
-  /// **'曲目'**
+  /// **'歌曲'**
   String get tabTracks;
 
   /// No description provided for @tabAlbums.
@@ -142,7 +142,7 @@ abstract class S {
   /// No description provided for @tabArtists.
   ///
   /// In zh, this message translates to:
-  /// **'艺术家'**
+  /// **'歌手'**
   String get tabArtists;
 
   /// No description provided for @sortTitle.

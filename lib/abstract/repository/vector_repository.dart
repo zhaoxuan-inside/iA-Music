@@ -27,6 +27,10 @@ class VectorRepository {
           {String kind = 'audio'}) =>
       _db.vectorDao.allVectors(model, kind: kind);
 
+  Stream<Set<int>> watchVectorTrackIds(String model,
+          {String kind = 'audio'}) =>
+      _db.vectorDao.watchVectorTrackIds(model, kind: kind);
+
   Future<List<Track>> poolForVector({required String model, int limit = 25}) =>
       _db.vectorDao.poolForVector(model: model, limit: limit);
 

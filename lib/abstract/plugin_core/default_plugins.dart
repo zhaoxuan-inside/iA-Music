@@ -22,6 +22,8 @@ const List<String> defaultPluginAssets = [
   'plugins/librivox.plugin.js',
   'plugins/podcast.plugin.js',
   'plugins/subsonic.plugin.js',
+  'plugins/cover_itunes.plugin.js',
+  'plugins/cover_musicbrainz.plugin.js',
 ];
 
 /// 设置键：用户卸载过的默认插件 id（JSON 数组）。

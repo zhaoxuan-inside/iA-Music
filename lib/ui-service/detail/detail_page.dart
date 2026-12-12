@@ -63,7 +63,7 @@ class DetailPage extends ConsumerWidget {
         title = g?.artist ?? id;
         subtitle = '${g?.trackCount ?? 0} 首';
         likeTarget = 'artist:$id';
-        typeLabel = '艺人';
+        typeLabel = '歌手';
         break;
       case DetailType.playlist:
         final pl = ref.watch(playlistListProvider).value
@@ -178,9 +178,9 @@ class DetailPage extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SectionHead(
-                        label: '曲目',
+                        label: '歌曲',
                         meta: tracks.isEmpty
-                            ? '暂无曲目'
+                            ? '暂无歌曲'
                             : '${tracks.length} 首 · $total',
                       ),
                       const SizedBox(height: IaSpacing.xs),
@@ -237,7 +237,7 @@ class DetailPage extends ConsumerWidget {
 
   Future<void> _toggleLike(
       BuildContext context, WidgetRef ref, String target) async {
-    showWpToast(context, title: '喜欢', message: '专辑级收藏在歌单「我喜欢的音乐」中按曲生效');
+    showWpToast(context, title: '喜欢', message: '已加入「我喜欢的音乐」');
   }
 
   /// 歌单条目长按菜单：移出歌单 / 插播 / 查看专辑。

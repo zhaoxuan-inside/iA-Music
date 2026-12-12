@@ -159,16 +159,16 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
         _remainSec = (st?['lifetimeSec'] as num?)?.toInt() ?? 180;
       });
       if (_qrUrl.isEmpty) {
-        setState(() => _error = '二维码生成失败：插件未返回 qrUrl');
+        setState(() => _error = '二维码加载失败，请重试');
         return;
       }
       // 1s 走表倒计时 + 2s 轮询，双轨并行
       _timer?.cancel();
       _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
       _startPolling();
-    } on Object catch (e) {
+    } on Object {
       if (mounted) {
-        setState(() => _error = '二维码生成失败：$e');
+        setState(() => _error = '二维码加载失败，请重试');
       }
     }
   }
@@ -226,9 +226,9 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
         default:
           setState(() => _error = '${poll?['message'] ?? '未知登录状态'}');
       }
-    } on Object catch (e) {
+    } on Object {
       if (mounted) {
-        setState(() => _error = '轮询失败：$e');
+        setState(() => _error = '网络异常，请稍后重试');
       }
     }
   }
@@ -392,7 +392,7 @@ class _PluginQrLoginPageState extends ConsumerState<PluginQrLoginPage> {
               ],
               const SizedBox(height: IaSpacing.xl),
               Text(
-                  '登录后可站内搜索并批量提取；凭据只保存在本机插件沙箱里，不外传。',
+                  '登录后可站内搜索并批量提取；凭据仅保存在本机，不会外传。',
                   style: TextStyle(fontSize: 12.5, color: context.ia.textLow)),
             ],
           ),
@@ -470,7 +470,7 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
               const SizedBox(height: IaSpacing.m),
               Text(
                   _hint ??
-                      '在电脑浏览器登录 → F12 网络 → 任意请求复制 Cookie 请求头 → 粘贴到下方',
+                      '在电脑浏览器登录后，复制登录凭据粘贴到下方',
                   style: TextStyle(fontSize: 14, color: context.ia.textLow)),
               const SizedBox(height: IaSpacing.xl),
               Container(
@@ -485,7 +485,7 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
                       color: context.ia.textHi,
                       fontFamily: 'monospace'),
                   decoration: InputDecoration(
-                    hintText: '粘贴浏览器 Cookie 请求头（name=value; …）',
+                    hintText: '粘贴登录凭据内容',
                     hintStyle: TextStyle(color: context.ia.textLow),
                     border: InputBorder.none,
                   ),
@@ -507,12 +507,8 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
               ],
               const SizedBox(height: IaSpacing.xl),
               Text(
-                  'Cookie 导入与 yt-dlp 的 cookies 通道同构：登录态只落在插件沙箱，'
-                  '仅用于你自己的提取请求。',
+                  '登录状态仅保存在本机，仅用于你的下载请求。',
                   style: TextStyle(fontSize: 13, color: context.ia.textLow, height: 1.5)),
-              const SizedBox(height: IaSpacing.l),
-              Text('校验规则由插件定义（authImport 返回 ok/message）',
-                  style: TextStyle(fontSize: 12.5, color: p.textLow)),
             ],
           ),
         ),
@@ -523,7 +519,7 @@ class _PluginCookieLoginPageState extends ConsumerState<PluginCookieLoginPage> {
   Future<void> _import() async {
     final header = _ctrl.text.trim();
     if (header.isEmpty) {
-      setState(() => _error = '先粘贴 Cookie 头');
+      setState(() => _error = '请先粘贴登录凭据');
       return;
     }
     setState(() {

@@ -8,9 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../ui-base/theme/design_tokens.dart';
-import '../../ui-base/widgets/tri_state_bar.dart';
 import '../../ui-base/layout/sub_header.dart';
-import '../../app/app_routes.dart';
 import '../../ui-base/ui_kit.dart';
 
 enum ProcessTaskStatus { pending, running, paused, done, failed }
@@ -29,6 +27,8 @@ class ProcessTaskItem {
     required this.status,
     required this.progress,
     this.meta,
+    this.steps = const [],
+    this.currentStep,
     this.onStart,
     this.onPause,
     this.onRetry,
@@ -43,6 +43,12 @@ class ProcessTaskItem {
 
   /// 其他信息（例如：提取来自的插件 / 艺人 / 阶段说明）。
   final String? meta;
+
+  /// 流程分段名称（非空时展示分段进度条）。
+  final List<String> steps;
+
+  /// 当前正在执行的步骤名（用于运行态提示）。
+  final String? currentStep;
 
   final VoidCallback? onStart;
   final VoidCallback? onPause;
@@ -139,9 +145,10 @@ class ProcessDetailView extends StatelessWidget {
                         color: idle ? context.ia.textLow : context.ia.textHi),
                   ),
                   const SizedBox(height: IaSpacing.s),
-                  HairlineProgress(
+                  _ProgressBar(
                     fraction: overallFraction.clamp(0.0, 1.0),
                     color: p.accent,
+                    height: 4,
                   ),
                   const SizedBox(height: IaSpacing.m),
                   // ── 批量操作栏 ──
@@ -153,9 +160,6 @@ class ProcessDetailView extends StatelessWidget {
                       _batchBtn(context, '全部暂停', onBatchPause, p.accent),
                       _batchBtn(context, '全部重试', onBatchRetry, p.accent),
                       _batchBtn(context, '全部删除', onBatchDelete, context.ia.error),
-                      if (failedCount > 0)
-                        _batchBtn(context, '查看日志 ›',
-                            () => openLogs(context), context.ia.error),
                     ],
                   ),
                 ],
@@ -273,7 +277,7 @@ class _TaskRow extends StatelessWidget {
                 style: TextStyle(fontSize: 12.5, color: context.ia.textLow)),
           ],
           const SizedBox(height: IaSpacing.s),
-          HairlineProgress(
+          _ProgressBar(
             fraction: done ? 1.0 : item.progress.clamp(0.0, 1.0),
             color: failed ? context.ia.error : p.accent,
           ),
@@ -287,8 +291,6 @@ class _TaskRow extends StatelessWidget {
               if (item.onRetry != null) _action('重试', item.onRetry!, p.accent),
               if (item.onDelete != null)
                 _action('删除', item.onDelete!, context.ia.error),
-              if (failed)
-                _action('查看日志 ›', () => openLogs(context), context.ia.error),
             ],
           ),
         ],
@@ -301,4 +303,40 @@ class _TaskRow extends StatelessWidget {
         onTap: onTap,
         child: Text(label, style: TextStyle(fontSize: 13, color: color)),
       );
+}
+
+/// 连续进度条：底层仍由分段步骤驱动真实进度，UI 仅呈现完整单条。
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({
+    required this.fraction,
+    required this.color,
+    this.height = 3.5,
+  });
+
+  final double fraction;
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = context.ia.hairlineStrong;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final f = fraction.clamp(0.0, 1.0);
+        return Container(
+          width: box.maxWidth,
+          height: height,
+          color: track,
+          alignment: Alignment.centerLeft,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            width: box.maxWidth * f,
+            height: height,
+            color: color,
+          ),
+        );
+      },
+    );
+  }
 }

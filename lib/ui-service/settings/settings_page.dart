@@ -28,9 +28,8 @@ class SettingsPage extends ConsumerWidget {
 
     return HubPage(
       header: const PageHeader(
-        kicker: '应用',
+        kicker: '',
         title: '设置',
-        subtitle: '个性化 · 存储 · 提取 · 关于',
       ),
       children: [
         BigRow(
@@ -46,23 +45,23 @@ class SettingsPage extends ConsumerWidget {
         ),
         BigRow(
           title: '存储',
-          subtitle: '目录 · $trackCount 首',
+          subtitle: '文件夹 · $trackCount 首',
           onTap: () => Navigator.of(context).push(
               zuneRoute<void>(builder: (_) => const StorageSubPage())),
         ),
         BigRow(
           title: '歌曲处理',
-          subtitle: taskCount > 0 ? '$taskCount 项任务' : '后台自动运行',
+          subtitle: taskCount > 0 ? '$taskCount 项任务' : '自动整理中',
           onTap: () => openProcess(context),
         ),
         BigRow(
           title: '插件',
-          subtitle: '市场 · 本地导入 · 外部平台能力',
+          subtitle: '扩展音乐来源与功能',
           onTap: () => openPlugins(context),
         ),
         BigRow(
           title: '关于',
-          subtitle: '语言 · 版本 · 日志',
+          subtitle: '语言 · 版本',
           onTap: () => Navigator.of(context).push(
               zuneRoute<void>(builder: (_) => const AboutSubPage())),
         ),
@@ -72,22 +71,22 @@ class SettingsPage extends ConsumerWidget {
   }
 
   static String _appearanceName(String mode) => switch (mode) {
-        AppearanceMode.light => '白天',
-        AppearanceMode.dark => '黑夜',
+        AppearanceMode.light => '浅色',
+        AppearanceMode.dark => '深色',
         _ => '跟随系统',
       };
 
-  /// 外观选择（WP 菜单）：跟随系统 / 白天 / 黑夜。
+  /// 外观选择（WP 菜单）：跟随系统 / 浅色 / 深色。
   void _appearanceMenu(BuildContext context, WidgetRef ref) {
     final cur = ref.read(settingsProvider).appearance;
     showWpMenu(context, title: '外观', items: [
       for (final (mode, name) in const [
         (AppearanceMode.system, '跟随系统'),
-        (AppearanceMode.light, '白天'),
-        (AppearanceMode.dark, '黑夜'),
+        (AppearanceMode.light, '浅色'),
+        (AppearanceMode.dark, '深色'),
       ])
         (
-          mode == cur ? '✓ $name' : name,
+          mode == cur ? '$name（当前）' : name,
           () => ref.read(settingsProvider.notifier).setAppearance(mode),
         ),
     ]);

@@ -92,13 +92,29 @@ void main() {
       expect(await dao.availableTracks(), hasLength(1));
     });
 
-    test('removeRoot 级联清曲库', () async {
+    test('removeRoot 级联清曲库与关联子表（FK 开启不炸）', () async {
       final dao = db.libraryDao;
       await dao.upsertScannedBatch([upsert(rootId, 'a.mp3'), upsert(rootId, 'b.flac')]);
+      final track = (await dao.availableTracks()).first;
+      final plId = await db.playlistDao.createPlaylist('目录清理');
+      await db.playlistDao.addTrack(plId, track.id);
+      await db.playlistDao.setFavorite(track.id, true);
+      await db.historyDao.record(track.id, completed: true);
+      await db.lyricsDao
+          .upsert(track.id, LyricsMetaCompanion.insert(kind: Value('sidecar')));
+      await db.vectorDao.upsertVector(
+          trackId: track.id,
+          model: kEmbeddingModel,
+          dim: 4,
+          vec: Uint8List.fromList(List.filled(16, 0)));
+
       await dao.removeRoot(rootId);
       expect(await dao.availableTracks(), isEmpty);
       expect(await dao.watchSearchResults('a').first, isEmpty);
       expect(await dao.allRoots(), isEmpty);
+      expect(await db.historyDao.watchRecent().first, isEmpty);
+      expect(await db.vectorDao.allVectors(kEmbeddingModel), isEmpty);
+      expect(await db.lyricsDao.watchTrackIdsWithLyrics().first, isEmpty);
     });
   });
 

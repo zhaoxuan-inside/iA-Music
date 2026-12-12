@@ -19,15 +19,18 @@ import '../base/audio/just_audio_engine_adapter.dart';
 import '../base/codec/media_codec_chromaprint_adapter.dart';
 import '../base/network/lrclib_adapter.dart';
 import '../base/codec/metadata_reader_adapter.dart';
+import 'config/asr_config.dart';
 import 'config/collect_config.dart';
 import '../base/storage/database.dart';
 import '../base/storage/model_store.dart';
+import '../abstract/contracts/asr_port.dart';
 import '../abstract/contracts/cover_port.dart';
 import '../abstract/contracts/embedding_port.dart';
 import '../abstract/contracts/engine_port.dart';
 import '../abstract/contracts/fingerprint_port.dart';
 import '../abstract/contracts/lyrics_port.dart';
 import '../abstract/contracts/metadata_port.dart';
+import '../base/ml/litert_whisper_adapter.dart';
 import '../base/ml/litert_yamnet_adapter.dart';
 import '../abstract/plugin_core/default_plugins.dart';
 import '../abstract/plugin_core/plugin_registry.dart';
@@ -35,6 +38,7 @@ import '../abstract/plugin_core/plugin_runtime.dart';
 import '../base/js/quickjs_plugin_runtime.dart';
 import '../base/network/acoustid_client.dart';
 import '../service/capabilities/cover_plugin.dart';
+import '../service/capabilities/cover_plugins_adapter.dart';
 import '../service/capabilities/domain_plugins.dart';
 import '../service/capabilities/lrclib_plugin.dart';
 import '../service/capabilities/recognize_plugin.dart';
@@ -250,10 +254,19 @@ final collectRunnerProvider = FutureProvider<CollectRunner>((ref) async {
 
 final coverChainProvider = FutureProvider<CoverChain>((ref) async {
   final dirs = await ref.watch(cacheDirsProvider.future);
+  final registry = await ref.watch(pluginRegistryProvider.future);
+  final runtime = await ref.watch(pluginRuntimeProvider.future);
+  final fetcher = PluginCoverFetchAdapter(
+    registry: registry,
+    runtime: runtime,
+    onPluginError: (id, e, [st]) => unawaited(
+        ref.read(diagnosticsProvider.notifier).record('封面插件 · $id', e, st)),
+  );
+  ref.onDispose(fetcher.dispose);
   return CoverChain(
     db: ref.watch(dbProvider),
     metadata: ref.watch(metadataPortProvider),
-    fetcher: ref.watch(coverFetchProvider),
+    fetcher: fetcher,
     cacheDir: dirs.covers,
   );
 });
@@ -411,6 +424,75 @@ final embeddingPortProvider = FutureProvider<EmbeddingPort?>((ref) async {
           .record('向量端口', StateError(reason))));
 });
 
+/// 当前生效的语音识别模型标识（默认 whisper-tiny-v1；自定义为 asr-custom-<hash8>）。
+final activeAsrModelIdProvider = FutureProvider<String>((ref) async {
+  final settings = ref.watch(settingsServiceProvider);
+  final custom = await settings.getString(kAsrModelActiveKey);
+  return (custom == null || custom.isEmpty) ? kAsrDefaultModel : custom;
+});
+
+final asrModelPathProvider = FutureProvider<String?>((ref) async {
+  final store = await ref.watch(modelStoreProvider.future);
+  final mid = await ref.watch(activeAsrModelIdProvider.future);
+  final row = await store.readyModel(mid);
+  if (row != null && File(row.filePath).existsSync()) {
+    return row.filePath;
+  }
+  if (mid != kAsrDefaultModel) {
+    return null;
+  }
+  try {
+    return await store.ensureBundled(
+      id: kAsrDefaultModel,
+      loadBytes: () async =>
+          (await rootBundle.load(kAsrAssetPath)).buffer.asUint8List(),
+      expectedSha256: kAsrModelSha256,
+      sizeBytes: kAsrModelBytes,
+    );
+  } on Object catch (e) {
+    unawaited(ref.read(diagnosticsProvider.notifier).record('语音模型', e));
+    return null;
+  }
+});
+
+final asrVocabPathProvider = FutureProvider<String?>((ref) async {
+  final store = await ref.watch(modelStoreProvider.future);
+  final row = await store.readyModel(kAsrVocabId);
+  if (row != null && File(row.filePath).existsSync()) {
+    return row.filePath;
+  }
+  try {
+    return await store.ensureBundled(
+      id: kAsrVocabId,
+      loadBytes: () async =>
+          (await rootBundle.load(kAsrVocabAssetPath)).buffer.asUint8List(),
+      expectedSha256: kAsrVocabSha256,
+      sizeBytes: kAsrVocabBytes,
+    );
+  } on Object catch (e) {
+    unawaited(ref.read(diagnosticsProvider.notifier).record('语音词表', e));
+    return null;
+  }
+});
+
+final asrPortProvider = FutureProvider<AsrPort?>((ref) async {
+  return LitertWhisperAdapter(
+    resolveModel: () async {
+      final path = await ref.read(asrModelPathProvider.future);
+      if (path == null) ref.invalidate(asrModelPathProvider);
+      return path;
+    },
+    resolveVocab: () async {
+      final path = await ref.read(asrVocabPathProvider.future);
+      if (path == null) ref.invalidate(asrVocabPathProvider);
+      return path;
+    },
+    onUnavailable: (reason) => unawaited(ref
+        .read(diagnosticsProvider.notifier)
+        .record('语音识别', StateError(reason))),
+  );
+});
+
 /// AcoustID 查询客户端。
 final acoustidClientProvider = Provider<AcoustidClient>(
     (ref) => AcoustidClient(apiKey: kAcoustidClientKey));
@@ -478,5 +560,6 @@ final enrichmentServiceProvider = FutureProvider<EnrichmentService>((ref) async 
         }
         return path;
       },
+      asrPort: await ref.watch(asrPortProvider.future),
       capabilities: caps);
 });

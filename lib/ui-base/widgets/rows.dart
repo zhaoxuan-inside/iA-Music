@@ -196,9 +196,10 @@ class SongRow extends StatelessWidget {
                           if (isLiked)
                             Padding(
                               padding: const EdgeInsets.only(left: IaSpacing.s),
-                              child: Text(
-                                '♥',
-                                style: TextStyle(fontSize: 13.5, color: p.accent),
+                              child: Icon(
+                                Icons.favorite,
+                                size: 13.5,
+                                color: p.accent,
                               ),
                             ),
                         ],

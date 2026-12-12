@@ -20,20 +20,9 @@ class CoverPlugin extends BuiltInPlugin {
   final CoverChain? chain;
 
   @override
-  Future<bool> runProbe() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-    try {
-      final req = await client.headUrl(Uri.https('musicbrainz.org'));
-      final res = await req.close();
-      await res.drain<void>();
-      return true;
-    } on Object {
-      return false;
-    } finally {
-      client.close();
-    }
-  }
+  Future<bool> runProbe() async => chain != null;
 
   /// 决议一首封面（门在批次级由服务先行；此处直通）。
-  Future<File?> coverFor(Track track) => chain?.coverFor(track) ?? Future.value(null);
+  Future<File?> coverFor(Track track, {bool allowOnline = true}) =>
+      chain?.coverFor(track, allowOnline: allowOnline) ?? Future.value(null);
 }

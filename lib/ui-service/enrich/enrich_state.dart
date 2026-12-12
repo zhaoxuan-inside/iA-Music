@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../abstract/models/track.dart';
+import '../../app/config/embedding_config.dart';
 import '../../app/providers.dart';
 import '../../service/enrich/enrichment_scheduler.dart';
 import '../shared/diagnostics_state.dart';
@@ -60,3 +61,16 @@ final enrichStagesProvider = StreamProvider<List<EnrichStage>>((ref) async* {
   final mid = await ref.watch(activeModelIdProvider.future);
   yield* ref.watch(libraryRepoProvider).watchEnrichStages(embeddingModel: mid);
 });
+
+/// 实时已落库向量的 trackId 集合（kind = 'audio' | 'lyrics'）。
+final vectorTrackIdsProvider =
+    StreamProvider.family<Set<int>, String>((ref, kind) async* {
+  final model = kind == 'audio'
+      ? await ref.watch(activeModelIdProvider.future)
+      : kLyricVectorModel;
+  yield* ref.watch(vectorRepoProvider).watchVectorTrackIds(model, kind: kind);
+});
+
+/// 实时已有有效歌词的 trackId 集合（与 watchEnrichStages 口径一致）。
+final lyricsTrackIdsProvider = StreamProvider<Set<int>>(
+    (ref) => ref.watch(libraryRepoProvider).watchTrackIdsWithLyrics());

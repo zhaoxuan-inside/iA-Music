@@ -23,8 +23,7 @@ class ListenPage extends ConsumerWidget {
     return HubPage(
       header: const PageHeader(
         kicker: '今天怎么听',
-        title: '听法',
-        subtitle: '会话从这里开始',
+        title: '发现',
         trailing: SearchAction(),
       ),
       children: [

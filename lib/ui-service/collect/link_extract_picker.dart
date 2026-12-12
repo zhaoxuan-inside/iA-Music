@@ -107,7 +107,7 @@ class _LinkExtractPickerSheetState extends State<LinkExtractPickerSheet> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '勾选要提取的分P',
+                '勾选要下载的曲目',
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: IaType.semibold,
@@ -140,7 +140,7 @@ class _LinkExtractPickerSheetState extends State<LinkExtractPickerSheet> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _total == 0 ? null : _confirm,
-                child: Text(_total == 0 ? '未选择任何分P' : '提取所选（$_total 个分P）',
+                child: Text(_total == 0 ? '未选择任何曲目' : '下载所选（$_total 首）',
                     style: const TextStyle(fontSize: 15.5)),
               ),
             ),
@@ -157,7 +157,7 @@ class _LinkExtractPickerSheetState extends State<LinkExtractPickerSheet> {
     final allPicked = _picked[i]!.length == v.tracks.length;
     final sub = [
       if (v.artist.isNotEmpty) v.artist,
-      '共 ${v.tracks.length} 个分P',
+      '共 ${v.tracks.length} 首',
     ].join(' · ');
     return InkWell(
       onTap: () => _toggleSection(i),
@@ -222,7 +222,7 @@ class _LinkExtractPickerSheetState extends State<LinkExtractPickerSheet> {
                       fontSize: 13.5, color: context.ia.textLow)),
             ),
             Expanded(
-              child: Text(t.title.isEmpty ? '分P ${t.index}' : t.title,
+              child: Text(t.title.isEmpty ? '第 ${t.index} 首' : t.title,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 14.5, color: context.ia.textHi)),

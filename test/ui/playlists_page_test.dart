@@ -211,7 +211,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await gesture.up();
     await tester.pump();
-    expect(find.textContaining('编辑中'), findsOneWidget,
+    expect(find.textContaining('编辑模式'), findsOneWidget,
         reason: '长按 3s 进入编辑模式');
 
     // ── 角点拖拽缩放：右下角外拖 ~2 格（角=横纵同改，格点吸附） ──

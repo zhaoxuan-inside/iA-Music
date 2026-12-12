@@ -116,7 +116,7 @@ class _DirectoryPickerPageState extends ConsumerState<DirectoryPickerPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('选择音乐目录',
+                  Text('选择音乐文件夹',
                       style: TextStyle(
                           fontSize: IaType.page,
                           fontWeight: IaType.light,
@@ -147,7 +147,7 @@ class _DirectoryPickerPageState extends ConsumerState<DirectoryPickerPage> {
             else if (_subs.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: edge.left),
-                child: Text('没有子目录——直接选此目录即可',
+                child: Text('没有子文件夹——直接选此文件夹即可',
                     style: TextStyle(
                         fontSize: 14, color: context.ia.textLow)),
               )
@@ -196,7 +196,7 @@ class _DirectoryPickerPageState extends ConsumerState<DirectoryPickerPage> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: () => Navigator.of(context).pop(_current),
-                  child: const Text('选此目录',
+                  child: const Text('选此文件夹',
                       style: TextStyle(fontSize: 15.5)),
                 ),
               ),

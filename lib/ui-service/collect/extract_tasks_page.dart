@@ -44,15 +44,26 @@ class ExtractTasksPage extends ConsumerWidget {
         t.status == CollectStatusCol.running ||
         t.status == CollectStatusCol.pending);
 
+    final sortedTasks = [...tasks]..sort((a, b) {
+        int rank(CollectStatusCol s) => switch (s) {
+              CollectStatusCol.running => 0,
+              CollectStatusCol.failed => 1,
+              CollectStatusCol.pending || CollectStatusCol.blocked => 2,
+              CollectStatusCol.paused => 3,
+              CollectStatusCol.done => 4,
+            };
+        return rank(a.status).compareTo(rank(b.status));
+      });
+
     return ProcessDetailView(
-      title: '提取详情',
-      subtitle: '${tasks.length} 项任务 · 完成后自动入库',
+      title: '下载详情',
+      subtitle: '${tasks.length} 项任务 · 完成后自动添加到曲库',
       doneCount: done,
       failedCount: failed,
       waitCount: wait,
       overallFraction: tasks.isEmpty ? 0.0 : done / tasks.length,
       currentTask: runningTask,
-      emptyText: '当前没有提取任务——可在曲库或链接提取中添加',
+      emptyText: '当前没有下载任务',
       onBatchStart: hasPausedOrPending ? () => unawaited(api.startAll()) : null,
       onBatchPause:
           hasRunningOrPending ? () => unawaited(api.pauseAll()) : null,
@@ -61,7 +72,7 @@ class ExtractTasksPage extends ConsumerWidget {
               final n = await api.retryFailed();
               unawaited(api.drive());
               if (context.mounted) {
-                showWpToast(context, title: '提取', message: '已重试 $n 个失败任务');
+                showWpToast(context, title: '下载', message: '已重试 $n 个失败任务');
               }
             }
           : null,
@@ -69,17 +80,19 @@ class ExtractTasksPage extends ConsumerWidget {
           ? () async {
               await api.deleteAll();
               if (context.mounted) {
-                showWpToast(context, title: '提取', message: '已清空全部提取任务');
+                showWpToast(context, title: '下载', message: '已清空全部任务');
               }
             }
           : null,
       tasks: [
-        for (final t in tasks)
+        for (final t in sortedTasks)
           ProcessTaskItem(
             title: t.title.isEmpty ? t.url : t.title,
             status: _mapStatus(t.status),
             progress: t.progress / 100,
-            meta: '来自插件：${t.source}',
+            steps: const [],
+            currentStep: null,
+            meta: '来自：${t.source}',
             onStart: t.status == CollectStatusCol.paused
                 ? () => unawaited(api.startTask(t.id))
                 : null,

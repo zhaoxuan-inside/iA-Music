@@ -113,7 +113,7 @@ class DirectSourcePlugin extends BuiltInPlugin implements SourceContract {
       final (at, ok) = cached;
       if (now.difference(at) < (ok ? const Duration(seconds: 90) : const Duration(seconds: 30))) {
         if (!ok) {
-          throw PluginGateException(name, '目标主机自检未通过：$key 暂停服务');
+          throw PluginGateException(name, '网络或目标服务暂不可用：$key');
         }
         return;
       }
@@ -127,7 +127,7 @@ class DirectSourcePlugin extends BuiltInPlugin implements SourceContract {
     _hostProbeCounts[key] = (_hostProbeCounts[key] ?? 0) + 1;
     _hostHealth[key] = (DateTime.now(), ok);
     if (!ok) {
-      throw PluginGateException(name, '目标主机自检未通过：$key 暂停服务');
+      throw PluginGateException(name, '网络或目标服务暂不可用：$key');
     }
   }
 

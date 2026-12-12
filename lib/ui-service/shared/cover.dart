@@ -39,14 +39,17 @@ class CoverArt extends ConsumerWidget {
     return _fallback(track.id, size);
   }
 
-  /// 纯饱和色 + 首字符兜底封面：按 id 从 WP 色板确定性取色；无封面时取
-  /// 歌名首字符（空标题回退 `♪`），小尺寸居中，中/大尺寸左上 + 右下 0.28 出血水印。
+  /// 纯饱和色 + 首字符/矢量图标兜底封面：按 id 从 WP 色板确定性取色；
+  /// 歌名首字符为中英文或数字时展示首字符，否则使用矢量音符图标（禁用 Unicode/Emoji）。
   Widget _fallback(int id, double size) {
     final bg = tileFaceColor(kWpPalette[id.abs() % kWpPalette.length].value);
     final on = tileFaceOnColor(bg);
     final trimmed = track.title.trim();
-    final sym =
-        trimmed.isNotEmpty ? trimmed.characters.first.toUpperCase() : '♪';
+    final firstChar = trimmed.isNotEmpty ? trimmed.characters.first : null;
+    final sym = (firstChar != null &&
+            RegExp(r'^[A-Za-z0-9\u4e00-\u9fff]$').hasMatch(firstChar))
+        ? firstChar.toUpperCase()
+        : null;
 
     return SizedBox(
       width: size.isFinite ? size : null,
@@ -62,15 +65,17 @@ class CoverArt extends ConsumerWidget {
           return Container(
             color: bg,
             alignment: Alignment.center,
-            child: Text(
-              sym,
-              style: TextStyle(
-                fontSize: s * 0.46,
-                height: 1,
-                fontWeight: FontWeight.w300,
-                color: on,
-              ),
-            ),
+            child: sym != null
+                ? Text(
+                    sym,
+                    style: TextStyle(
+                      fontSize: s * 0.46,
+                      height: 1,
+                      fontWeight: FontWeight.w300,
+                      color: on,
+                    ),
+                  )
+                : Icon(Icons.music_note_outlined, size: s * 0.48, color: on),
           );
         }
         return ClipRect(
@@ -78,31 +83,35 @@ class CoverArt extends ConsumerWidget {
             color: bg,
             child: Stack(
               children: [
-                Positioned(
-                  right: -s * 0.08,
-                  bottom: -s * 0.08,
-                  child: Text(
-                    sym,
-                    style: TextStyle(
-                      fontSize: s * 0.62,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                      color: on.withValues(alpha: 0.28),
+                if (sym != null)
+                  Positioned(
+                    right: -s * 0.08,
+                    bottom: -s * 0.08,
+                    child: Text(
+                      sym,
+                      style: TextStyle(
+                        fontSize: s * 0.62,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                        color: on.withValues(alpha: 0.28),
+                      ),
                     ),
                   ),
-                ),
                 Positioned(
                   left: s * 0.10,
                   top: s * 0.16,
-                  child: Text(
-                    sym,
-                    style: TextStyle(
-                      fontSize: (s * 0.34).clamp(28.0, 52.0),
-                      height: 1,
-                      fontWeight: FontWeight.w300,
-                      color: on,
-                    ),
-                  ),
+                  child: sym != null
+                      ? Text(
+                          sym,
+                          style: TextStyle(
+                            fontSize: (s * 0.34).clamp(28.0, 52.0),
+                            height: 1,
+                            fontWeight: FontWeight.w300,
+                            color: on,
+                          ),
+                        )
+                      : Icon(Icons.music_note_outlined,
+                          size: (s * 0.34).clamp(28.0, 52.0), color: on),
                 ),
               ],
             ),

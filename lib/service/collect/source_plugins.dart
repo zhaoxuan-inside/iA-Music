@@ -16,6 +16,31 @@ import 'source_contract.dart';
 
 export 'source_contract.dart' show SourceContract;
 
+/// 插件被对端拦截或自检不可用的原因分类。
+enum PluginBlockKind {
+  rateLimited,
+  verificationFailed,
+  authExpired,
+  networkUnavailable,
+}
+
+/// 插件请求被对端拦截或不可用时抛出的熔断异常（调用方据此短路并暂停同源任务）。
+class PluginBlockedException extends PluginInvokeException {
+  const PluginBlockedException({
+    required this.pluginId,
+    required this.pluginName,
+    required this.kind,
+    required this.reasonLabel,
+    required this.detail,
+  }) : super('「$pluginName」$reasonLabel：$detail');
+
+  final String pluginId;
+  final String pluginName;
+  final PluginBlockKind kind;
+  final String reasonLabel;
+  final String detail;
+}
+
 /// 单个插件的搜索回复：成功带 items；失败带 error（报错只进日志，
 /// 不进 UI——UI 收到带 error 的回复按静默处理）。
 class SourceSearchReply {
@@ -29,10 +54,12 @@ class SourceSearchReply {
 }
 
 class SourcePluginHandle implements SourceContract {
-  SourcePluginHandle(this._runtime, this.plugin);
+  SourcePluginHandle(this._runtime, this.plugin,
+      {this.onAvailabilityChanged});
 
   final PluginRuntimePort _runtime;
   final InstalledPlugin plugin;
+  void Function()? onAvailabilityChanged;
 
   Future<PluginSession>? _sessionFuture;
 
@@ -40,6 +67,79 @@ class SourcePluginHandle implements SourceContract {
   /// 通过 → 90s 内不再重测；未通过 → 30s 后重测（快速失败 ≠ 永久拉黑）。
   DateTime? _healthAt;
   bool _healthOk = true;
+  PluginBlockKind? _blockKind;
+  String? _blockReason;
+  DateTime? _blockedUntil;
+
+  /// 当前熔断不可用原因（冷却期内非空）。
+  String? get blockReason {
+    final until = _blockedUntil;
+    if (until != null && DateTime.now().isBefore(until)) {
+      return _blockReason;
+    }
+    return null;
+  }
+
+  PluginBlockKind? get blockKind {
+    final until = _blockedUntil;
+    if (until != null && DateTime.now().isBefore(until)) {
+      return _blockKind;
+    }
+    return null;
+  }
+
+  /// 手动清除不可用/熔断状态并通知 UI 刷新。
+  void resetHealth() {
+    _healthAt = null;
+    _healthOk = true;
+    _blockKind = null;
+    _blockReason = null;
+    _blockedUntil = null;
+    onAvailabilityChanged?.call();
+  }
+
+  void _trip(PluginBlockKind kind, String reason, Duration cooldown) {
+    final now = DateTime.now();
+    _healthOk = false;
+    _healthAt = now;
+    _blockKind = kind;
+    _blockReason = reason;
+    _blockedUntil = now.add(cooldown);
+    onAvailabilityChanged?.call();
+  }
+
+  static PluginBlockKind? _classifyFailure(Object error) {
+    final msg = error.toString().toLowerCase();
+    if (msg.contains('429') ||
+        msg.contains('too many') ||
+        msg.contains('rate limit') ||
+        msg.contains('频繁') ||
+        msg.contains('频率') ||
+        msg.contains('风控') ||
+        msg.contains('-412') ||
+        msg.contains('-799')) {
+      return PluginBlockKind.rateLimited;
+    }
+    if (msg.contains('403') ||
+        msg.contains('412') ||
+        msg.contains('校验') ||
+        msg.contains('签名') ||
+        msg.contains('wbi') ||
+        msg.contains('csrf') ||
+        msg.contains('signature') ||
+        msg.contains('captcha') ||
+        msg.contains('forbidden')) {
+      return PluginBlockKind.verificationFailed;
+    }
+    if (msg.contains('401') ||
+        msg.contains('unauthorized') ||
+        msg.contains('未登录') ||
+        msg.contains('登录失效') ||
+        msg.contains('-101')) {
+      return PluginBlockKind.authExpired;
+    }
+    return null;
+  }
 
   @override
   String get id => plugin.manifest.id;
@@ -75,6 +175,16 @@ class SourcePluginHandle implements SourceContract {
   /// 健康（向后兼容，不设门）；探测本身失败 → 不健康。
   Future<bool> _isHealthy() async {
     final now = DateTime.now();
+    final until = _blockedUntil;
+    if (until != null && now.isBefore(until)) {
+      return false;
+    }
+    if (until != null && !now.isBefore(until)) {
+      // 冷却结束：清除旧熔断原因，重新探测
+      _blockKind = null;
+      _blockReason = null;
+      _blockedUntil = null;
+    }
     final last = _healthAt;
     if (last != null &&
         now.difference(last) <
@@ -87,78 +197,116 @@ class SourcePluginHandle implements SourceContract {
       // null / 无 ok 键 = 旧版插件（未实现自检）→ 不设门（向后兼容）；
       // 显式 ok=false = 插件自检到站点不可达 → 不健康。
       _healthOk = r == null || r['ok'] != false;
+      if (!_healthOk) {
+        _blockKind = PluginBlockKind.networkUnavailable;
+        _blockReason = '站点不可达';
+        _blockedUntil = now.add(const Duration(seconds: 30));
+      }
     } on PluginInvokeException catch (e) {
       if (e.message.contains('未定义全局函数')) {
         _healthOk = true; // 旧版插件无自检函数：不设门
       } else {
         _healthOk = false;
+        _blockKind = PluginBlockKind.networkUnavailable;
+        _blockReason = '站点不可达';
+        _blockedUntil = now.add(const Duration(seconds: 30));
       }
     } on Object {
       _healthOk = false;
+      _blockKind = PluginBlockKind.networkUnavailable;
+      _blockReason = '站点不可达';
+      _blockedUntil = now.add(const Duration(seconds: 30));
     }
     _healthAt = DateTime.now();
     return _healthOk;
   }
 
-  /// 服务门：站点网络不健康（插件自检未通过）→ 快速失败不提供服务。
-  /// 报错上抛由调用方收口（聚合搜索只进日志，不进 UI）。
+  /// 服务门：处于熔断期或站点自检未通过 → 立即短路抛出 [PluginBlockedException]。
   Future<void> _gate() async {
     if (await _isHealthy()) {
       return;
     }
-    throw PluginInvokeException('「$name」站点网络自检未通过：本源暂停服务');
+    throw PluginBlockedException(
+      pluginId: id,
+      pluginName: name,
+      kind: _blockKind ?? PluginBlockKind.networkUnavailable,
+      reasonLabel: _blockReason ?? '站点不可达',
+      detail: _blockKind == null || _blockKind == PluginBlockKind.networkUnavailable
+          ? '站点网络自检未通过'
+          : '本源已暂停服务',
+    );
   }
 
-  /// 公开健康检查口（UI 可用状态显示/搜索就绪预检共用同一缓存：
-  /// 通过 90s / 未通过 30s）。
+  Future<T> _guardedCall<T>(Future<T> Function() fn) async {
+    await _gate();
+    try {
+      return await fn();
+    } on PluginBlockedException {
+      rethrow;
+    } on Object catch (e) {
+      final kind = _classifyFailure(e);
+      if (kind != null) {
+        final reason = switch (kind) {
+          PluginBlockKind.rateLimited => '访问频率受限',
+          PluginBlockKind.verificationFailed => '校验失败',
+          PluginBlockKind.authExpired => '登录已失效',
+          PluginBlockKind.networkUnavailable => '站点不可达',
+        };
+        _trip(kind, reason, const Duration(minutes: 5));
+        throw PluginBlockedException(
+          pluginId: id,
+          pluginName: name,
+          kind: kind,
+          reasonLabel: reason,
+          detail: '$e',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// 公开健康检查口（UI 可用状态显示/搜索就绪预检共用同一缓存）。
   Future<bool> checkHealth() => _isHealthy();
 
   /// URL 归属判定：插件认领 → 返回其 id；不认领/失败 → null。
   @override
-  Future<String?> match(String url) async {
-    await _gate();
-    final r = await _callMap('match', [url], timeout: const Duration(seconds: 12));
-    final id = r?['id'];
-    return id is String && id.isNotEmpty ? id : null;
-  }
+  Future<String?> match(String url) => _guardedCall(() async {
+        final r =
+            await _callMap('match', [url], timeout: const Duration(seconds: 12));
+        final id = r?['id'];
+        return id is String && id.isNotEmpty ? id : null;
+      });
 
   /// 元数据 + 全部子曲目（docs/PLUGIN.md §3.2）。
   @override
-  Future<Map<String, Object?>?> resolve(String url) async {
-    await _gate();
-    return _callMap('resolve', [url], timeout: const Duration(seconds: 25));
-  }
+  Future<Map<String, Object?>?> resolve(String url) => _guardedCall(
+      () => _callMap('resolve', [url], timeout: const Duration(seconds: 25)));
 
   /// 音频直链 + 下载所需请求头。
   @override
-  Future<Map<String, Object?>?> stream(String trackId) async {
-    await _gate();
-    return _callMap('stream', [trackId], timeout: const Duration(seconds: 25));
-  }
+  Future<Map<String, Object?>?> stream(String trackId) => _guardedCall(
+      () => _callMap('stream', [trackId], timeout: const Duration(seconds: 25)));
 
   /// 歌词（{ synced?, plain? }）或 null。
   @override
-  Future<Map<String, Object?>?> lyrics(String trackId) async {
-    await _gate();
-    return _callMap('lyrics', [trackId], timeout: const Duration(seconds: 20));
-  }
+  Future<Map<String, Object?>?> lyrics(String trackId) => _guardedCall(
+      () => _callMap('lyrics', [trackId], timeout: const Duration(seconds: 20)));
 
   /// 站内搜索（docs/PLUGIN.md §3.2）。关键词由调用方按每源配置组装
   /// 前缀/后缀（见 [SourcePlugins.queryFor]），这里原样透传。
   @override
-  Future<List<Map<String, Object?>>> search(String q) async {
-    await _gate();
-    final r = await _callMap('search', [q],
-        timeout: const Duration(seconds: 20));
-    final items = r?['items'];
-    if (items is! List) {
-      return const [];
-    }
-    return items
-        .whereType<Map>()
-        .map((m) => m.cast<String, Object?>())
-        .toList(growable: false);
-  }
+  Future<List<Map<String, Object?>>> search(String q) => _guardedCall(() async {
+        final r = await _callMap('search', [q],
+            timeout: const Duration(seconds: 20));
+        final items = r?['items'];
+        if (items is! List) {
+          return const [];
+        }
+        return items
+            .whereType<Map>()
+            .map((m) => m.cast<String, Object?>())
+            .toList(growable: false);
+      });
 
   @override
   Future<String?> authKind() async {
@@ -204,11 +352,15 @@ class SourcePluginHandle implements SourceContract {
 /// 已启用音频源插件的枚举与路由（含内置直链源 [direct]）。
 class SourcePlugins {
   SourcePlugins(this._registry, this._runtime,
-      {this.onMatchError, DirectSourcePlugin? direct, this.affixOf})
+      {this.onMatchError,
+      this.onAvailabilityChanged,
+      DirectSourcePlugin? direct,
+      this.affixOf})
       : direct = direct ?? DirectSourcePlugin();
 
   final PluginRegistry _registry;
   final PluginRuntimePort _runtime;
+  void Function()? onAvailabilityChanged;
 
   /// 每源搜索词前缀/后缀查询（用户配置优先，缺省用内置默认——
   /// 如 B站默认「分p」后缀）。null = 无配置，原词透传。
@@ -261,7 +413,9 @@ class SourcePlugins {
           break;
         }
       }
-      kept.add(reuse ?? SourcePluginHandle(_runtime, p));
+      kept.add(reuse ??
+          SourcePluginHandle(_runtime, p,
+              onAvailabilityChanged: () => onAvailabilityChanged?.call()));
     }
     // 不在名单的旧句柄收掉会话（禁用/卸载/换版）
     for (final h in old) {

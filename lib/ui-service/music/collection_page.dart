@@ -36,7 +36,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   late final PageController _pc;
 
   static const tabs = ['artists', 'albums', 'songs', 'playlists'];
-  static const titles = {'artists': '艺人', 'albums': '专辑', 'songs': '歌曲', 'playlists': '歌单'};
+  static const titles = {'artists': '歌手', 'albums': '专辑', 'songs': '歌曲', 'playlists': '歌单'};
 
   @override
   void initState() {

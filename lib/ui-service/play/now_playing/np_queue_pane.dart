@@ -93,14 +93,20 @@ class NpQueuePane extends ConsumerWidget {
                   children: [
                     SizedBox(
                       width: 26,
-                      child: Text(
-                        active ? '♪' : '${i + 1}'.padLeft(2, '0'),
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: active ? p.accent : context.ia.textLow,
-                        ),
-                      ),
+                      child: active
+                          ? Align(
+                              alignment: Alignment.centerRight,
+                              child: Icon(Icons.graphic_eq,
+                                  size: 16, color: p.accent),
+                            )
+                          : Text(
+                              '${i + 1}'.padLeft(2, '0'),
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: context.ia.textLow,
+                              ),
+                            ),
                     ),
                     const SizedBox(width: IaSpacing.m),
                     CoverArt(track: t, size: 36),

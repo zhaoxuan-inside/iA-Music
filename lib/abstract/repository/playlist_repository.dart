@@ -33,7 +33,7 @@ class PlaylistRepository {
 
   Future<void> deletePlaylist(int id) => _db.playlistDao.deletePlaylist(id);
 
-  Future<void> setPlaylistCover(int id, String path) =>
+  Future<void> setPlaylistCover(int id, String? path) =>
       _db.playlistDao.setPlaylistCover(id, path);
 
   Future<void> addTrack(int playlistId, int trackId) =>

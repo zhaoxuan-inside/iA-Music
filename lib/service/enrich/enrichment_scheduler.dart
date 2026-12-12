@@ -10,6 +10,8 @@ import '../../abstract/repository/library_repository.dart';
 import '../../abstract/repository/vector_repository.dart';
 import 'enrichment_service.dart';
 
+typedef StageStep = ({String title, double progress, String stepLabel});
+
 class EnrichProgress {
   const EnrichProgress({
     this.running = false,
@@ -18,6 +20,7 @@ class EnrichProgress {
     this.total = 0,
     this.currentTitle = '',
     this.stageCurrent = const {},
+    this.stageSteps = const {},
     this.lastSummary = '',
   });
 
@@ -27,6 +30,7 @@ class EnrichProgress {
   final int total;
   final String currentTitle;
   final Map<String, String> stageCurrent;
+  final Map<String, StageStep> stageSteps;
   final String lastSummary;
 
   EnrichProgress copyWith({
@@ -36,6 +40,7 @@ class EnrichProgress {
     int? total,
     String? currentTitle,
     Map<String, String>? stageCurrent,
+    Map<String, StageStep>? stageSteps,
     String? lastSummary,
   }) =>
       EnrichProgress(
@@ -45,6 +50,7 @@ class EnrichProgress {
         total: total ?? this.total,
         currentTitle: currentTitle ?? this.currentTitle,
         stageCurrent: stageCurrent ?? this.stageCurrent,
+        stageSteps: stageSteps ?? this.stageSteps,
         lastSummary: lastSummary ?? this.lastSummary,
       );
 }
@@ -123,6 +129,7 @@ class EnrichmentScheduler {
     _emit(const EnrichProgress(running: true));
     try {
       final svc = await _getService();
+      svc.clearSessionFilterCache();
       if (reset) {
         await _library.resetForRetry();
       }
@@ -161,7 +168,23 @@ class EnrichmentScheduler {
         if (metaActive) {
           final remainBefore = await _library.countNeedsEnrichment();
           _emit(_state.copyWith(total: metaDone + remainBefore));
-          final (ok, processed) = await svc.enrichPending(
+          // 1. 先独立跑指纹识别过滤（产出 AcoustID 匹配缓存）
+          await svc.fingerprintPending(
+            limit: 20,
+            onProgress: (title, _, _) => _emit(_state.copyWith(
+              currentTitle: title,
+              stageCurrent: {
+                ..._state.stageCurrent,
+                '歌名': title,
+                '歌手': title,
+                '专辑': title,
+                '音轨': title,
+              },
+            )),
+            onSoftError: (source, e) => onDiagnostic?.call(source, e),
+          );
+          // 2. 处理指纹过滤后的队列（歌名 / 歌手 / 专辑 / 音轨）
+          final (ok, processed) = await svc.applyFilteredMetadataPending(
             limit: 20,
             onProgress: (title, batchDone, _) => _emit(_state.copyWith(
               currentTitle: title,
@@ -169,16 +192,36 @@ class EnrichmentScheduler {
               stageCurrent: {
                 ..._state.stageCurrent,
                 '歌名': title,
-                '歌词': title,
                 '歌手': title,
                 '专辑': title,
                 '音轨': title,
+              },
+            )),
+            onStep: (title, progress, stepLabel) => _emit(_state.copyWith(
+              stageSteps: {
+                ..._state.stageSteps,
+                for (final k in const ['歌名', '歌手', '专辑', '音轨'])
+                  k: (title: title, progress: progress, stepLabel: stepLabel),
               },
             )),
             onError: (title, e, stages) {
               onDiagnostic?.call('补全 · $title', e);
               onStageFailure?.call(stages.join('·'), title, e);
             },
+            onSoftError: (source, e) => onDiagnostic?.call(source, e),
+          );
+          // 3. 独立歌词队列（不阻塞前面 4 项元数据写回）
+          await svc.lyricsPending(
+            onProgress: (title, _, _) => _emit(_state.copyWith(
+              currentTitle: title,
+              stageCurrent: {..._state.stageCurrent, '歌词': title},
+            )),
+            onStep: (title, progress, stepLabel) => _emit(_state.copyWith(
+              stageSteps: {
+                ..._state.stageSteps,
+                '歌词': (title: title, progress: progress, stepLabel: stepLabel),
+              },
+            )),
             onSoftError: (source, e) => onDiagnostic?.call(source, e),
           );
           adopted += ok;
@@ -189,14 +232,13 @@ class EnrichmentScheduler {
             done: metaDone,
             total: math.max(metaDone + remain, _state.total),
             stageCurrent: _without(_state.stageCurrent,
-                remain == 0 ? _metaStages : const <String>[]),
+                remain == 0 ? _metaStages : const ['歌词']),
           ));
           if (processed == 0) {
             metaActive = false;
             _emit(_state.copyWith(
                 stageCurrent: _without(_state.stageCurrent, _metaStages)));
-            stalls.add(
-                '元数据中断：连续失败（网络不可用或文件不可读？）池内仍剩 $remain 首待补全');
+            stalls.add('部分歌曲信息未补全（网络不可用或文件不可读），还剩 $remain 首');
           } else if (remain == 0) {
             metaActive = false;
           }
@@ -210,6 +252,13 @@ class EnrichmentScheduler {
               currentTitle: title,
               stageCurrent: {..._state.stageCurrent, '封面': title},
             )),
+            onStep: (title, progress, stepLabel) => _emit(_state.copyWith(
+              stageSteps: {
+                ..._state.stageSteps,
+                '封面': (title: title, progress: progress, stepLabel: stepLabel),
+              },
+            )),
+            onSoftError: (source, e) => onDiagnostic?.call(source, e),
           );
           covered += cOk;
           final after = await _library.countWithoutCover();
@@ -225,7 +274,7 @@ class EnrichmentScheduler {
             final modelPath = await svc.resolveModelOnce();
             if (modelPath == null) {
               vectorActive = false;
-              stalls.add('向量中断：嵌入模型不可用（下载失败或源不可达？）');
+              stalls.add('听感分析暂不可用，请检查网络后重试');
               onDiagnostic?.call(
                   '向量中断', StateError('嵌入模型不可用（下载失败或源不可达）'));
               continue;
@@ -239,6 +288,13 @@ class EnrichmentScheduler {
             onProgress: (title, _, _) => _emit(_state.copyWith(
               currentTitle: title,
               stageCurrent: {..._state.stageCurrent, '歌曲表征': title},
+            )),
+            onStep: (title, progress, stepLabel) => _emit(_state.copyWith(
+              stageSteps: {
+                ..._state.stageSteps,
+                '歌曲表征':
+                    (title: title, progress: progress, stepLabel: stepLabel),
+              },
             )),
             onError: (title, e, stages) {
               onDiagnostic?.call('补全向量 · $title', e);
@@ -255,8 +311,7 @@ class EnrichmentScheduler {
                 stageCurrent: _without(_state.stageCurrent, const ['歌曲表征'])));
             if (vProcessed == 0 && before > 0) {
               vRemain = after;
-              stalls.add(
-                  '向量中断：嵌入端口不可用或连续失败，池内仍剩 $after 首未算');
+              stalls.add('听感分析中断，还剩 $after 首未完成');
             }
           }
         }
@@ -269,6 +324,13 @@ class EnrichmentScheduler {
               currentTitle: title,
               stageCurrent: {..._state.stageCurrent, '歌词表征': title},
             )),
+            onStep: (title, progress, stepLabel) => _emit(_state.copyWith(
+              stageSteps: {
+                ..._state.stageSteps,
+                '歌词表征':
+                    (title: title, progress: progress, stepLabel: stepLabel),
+              },
+            )),
             onSoftError: (source, e) => onDiagnostic?.call(source, e),
           );
           lyricEmbedded += lOk;
@@ -279,7 +341,7 @@ class EnrichmentScheduler {
             _emit(_state.copyWith(
                 stageCurrent: _without(_state.stageCurrent, const ['歌词表征'])));
             if (lProcessed == 0 && before > 0) {
-              stalls.add('词向量中断：连续失败（歌词文件缺失或不可读？）池内仍剩 $after 首未算');
+              stalls.add('歌词分析中断（歌词文件缺失或不可读），还剩 $after 首未完成');
             }
           }
         }
@@ -288,8 +350,7 @@ class EnrichmentScheduler {
       if (hasPort) {
         final vGap = await _vectors.countAliveWithoutVector(model: mid);
         if (vGap > 0) {
-          stalls.add(
-              '向量中断：还差 $vGap 首未算——全部连续失败暂出池，「重试全部失败项」可翻案');
+          stalls.add('听感分析还有 $vGap 首未完成，可点击「全部重试」再试一次');
         }
       }
 
@@ -298,13 +359,14 @@ class EnrichmentScheduler {
       final lyricPool =
           math.max(lyricTotal, lyricEmbedded + lyricRemain);
       final summary = stalls.isEmpty
-          ? '补全完成 · 采纳 $adopted / $metaPool · 封面 $covered · '
-              '向量 $embedded/$vPool · 词向量 $lyricEmbedded/$lyricPool'
-          : '补全中断 · ${stalls.join(' · ')}';
+          ? '整理完成 · 信息 $adopted/$metaPool · 封面 $covered · '
+              '听感 $embedded/$vPool · 歌词 $lyricEmbedded/$lyricPool'
+          : '整理中断 · ${stalls.join(' · ')}';
       _emit(_state.copyWith(
         running: false,
         currentTitle: '',
         stageCurrent: const {},
+        stageSteps: const {},
         lastSummary: summary,
       ));
       onDiagnostic?.call(
@@ -319,6 +381,7 @@ class EnrichmentScheduler {
         running: false,
         currentTitle: '',
         stageCurrent: const {},
+        stageSteps: const {},
         lastSummary: '补全中断：$e',
       ));
       onDiagnostic?.call('补全', e, st);

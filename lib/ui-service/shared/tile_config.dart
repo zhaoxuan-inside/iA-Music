@@ -76,6 +76,7 @@ Future<void> setTileConfig(
   int? x,
   int? y,
   int? colorArgb,
+  bool clearColor = false,
   bool? hidden,
 }) async {
   final settings = ref.watch(settingsServiceProvider);
@@ -88,7 +89,7 @@ Future<void> setTileConfig(
     h: h ?? old.h,
     x: x ?? old.x,
     y: y ?? old.y,
-    colorArgb: colorArgb ?? old.colorArgb,
+    colorArgb: clearColor ? null : (colorArgb ?? old.colorArgb),
     hidden: hidden ?? old.hidden,
   );
   page[tileId] = merged;

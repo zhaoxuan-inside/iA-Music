@@ -37,7 +37,7 @@ Future<void> startRadio(
       .playTracks(tracks, shuffle: strategy.shuffle);
   if (context.mounted && successToast) {
     showWpToast(context,
-        title: toastTitle ?? '听法',
+        title: toastTitle ?? '发现',
         message: toastMessage ?? strategy.successToast);
   }
 }

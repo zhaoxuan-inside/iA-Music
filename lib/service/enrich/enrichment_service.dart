@@ -12,6 +12,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../abstract/contracts/asr_port.dart';
 import '../../abstract/contracts/embedding_port.dart';
 import '../../abstract/contracts/fingerprint_port.dart';
 import '../../abstract/contracts/lyrics_port.dart';
@@ -35,6 +36,7 @@ class EnrichmentService {
       this.acoustid,
       this.coverChain,
       this.resolveModel,
+      this.asrPort,
       DomainPlugins? capabilities})
       : capabilities = capabilities ??
             DomainPlugins.defaults(
@@ -72,9 +74,242 @@ class EnrichmentService {
   /// 封面决议链（四级按需决议；null = 不跑封面轮）。
   final CoverChain? coverChain;
 
-  /// 嵌入模型就绪解析（向量轮前置显式解析——下载失败给明确中断原因，
-  /// 而非逐曲 embed 内部静默禁用）。null = 无需前置解析（测试假端口）。
+  /// 推理模型路径解析。
   final Future<String?> Function()? resolveModel;
+
+  /// 本地语音识别端口（歌词兜底：本地/在线均无歌词时尝试音频转文字）。
+  final AsrPort? asrPort;
+
+  /// 指纹识别过滤缓存（trackId → 匹配结果，null = 未命中）。
+  final Map<int, AcoustidMatch?> _fpCache = {};
+
+  /// 过滤后待补全歌词的曲目队列（由元数据阶段投递，与 歌名/歌手/专辑/音轨 解耦）。
+  final List<({Track track, String title, String artist, String? cachedLrc})>
+      _lyricsQueue = [];
+
+  void clearSessionFilterCache() {
+    _fpCache.clear();
+    _lyricsQueue.clear();
+  }
+
+  /// 阶段 1：指纹识别过滤（产出 trackId → AcoustidMatch? 供元数据队列消费）。
+  Future<(int, int)> fingerprintPending({
+    int limit = 20,
+    void Function(String currentTitle, int done, int total)? onProgress,
+    void Function(String source, Object error)? onSoftError,
+  }) async {
+    final pending = await _library.needsEnrichment(limit: limit);
+    var matched = 0;
+    var processed = 0;
+    for (final t in pending) {
+      if (_fpCache.containsKey(t.id)) continue;
+      onProgress?.call(t.title, processed, pending.length);
+      final match =
+          await capabilities.recognize.identify(t, onSoftError: onSoftError);
+      _fpCache[t.id] = match;
+      if (match != null) matched++;
+      processed++;
+    }
+    return (matched, processed);
+  }
+
+  /// 阶段 2：处理指纹过滤后的队列（歌名 / 歌手 / 专辑 / 音轨写回；歌词投递独立队列）。
+  Future<(int, int)> applyFilteredMetadataPending({
+    int limit = 20,
+    void Function(String currentTitle, int done, int total)? onProgress,
+    void Function(String title, Object error, List<String> stages)? onError,
+    void Function(String source, Object error)? onSoftError,
+    void Function(String title, double progress, String stepLabel)? onStep,
+  }) async {
+    final lrclibHealthy = await capabilities.lrclib.health();
+    final pending = await _library.needsEnrichment(limit: limit);
+    var ok = 0;
+    var completed = 0;
+    for (final t in pending) {
+      onProgress?.call(t.title, completed, pending.length);
+      onStep?.call(t.title, 0.25, '过滤匹配');
+      try {
+        final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
+        final match = _fpCache.containsKey(t.id)
+            ? _fpCache[t.id]
+            : await capabilities.recognize.identify(t, onSoftError: onSoftError);
+        if (match != null) {
+          onStep?.call(t.title, 0.75, '写回曲库');
+          await _library.applyEnrichment(
+              id: t.id,
+              title: match.title,
+              artist: match.artist,
+              album: match.album.isNotEmpty ? match.album : null,
+              trackNo: match.trackNo > 0 ? match.trackNo : fnNo);
+          if (match.album.isEmpty && t.album.isEmpty) {
+            onSoftError?.call('专辑补全 · ${t.title}',
+                StateError('指纹已匹配（${match.title}），但未返回专辑信息'));
+          }
+          if (match.trackNo <= 0 && fnNo == null && t.trackNo <= 0) {
+            onSoftError?.call('音轨补全 · ${t.title}',
+                StateError('指纹已匹配（${match.title}），但未获取到音轨号'));
+          }
+          _lyricsQueue.add((
+            track: t,
+            title: match.title,
+            artist: match.artist,
+            cachedLrc: null,
+          ));
+          ok++;
+          onStep?.call(t.title, 1.0, '完成');
+          completed++;
+          continue;
+        }
+        if (!lrclibHealthy) {
+          onSoftError?.call('补全元数据批',
+              StateError('「${capabilities.lrclib.name}」自检未通过：文字回退暂停'));
+          continue;
+        }
+        final queries =
+            nlp.buildQueries(rawTitle: t.title, fileName: _fileBase(t.path));
+        if (queries.isEmpty) {
+          await _library.applyEnrichment(
+              id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
+          _lyricsQueue.add((
+            track: t,
+            title: t.title,
+            artist: t.artist,
+            cachedLrc: null,
+          ));
+          onSoftError?.call(
+              '歌词/元数据补全 · ${t.title}', StateError('无法从歌名或文件名提取有效检索词'));
+          onStep?.call(t.title, 1.0, '完成');
+          completed++;
+          continue;
+        }
+        onStep?.call(t.title, 0.55, '在线匹配');
+        final votes = <String, int>{};
+        final meta = <String, LrcMatch>{};
+        for (final q in queries) {
+          final ms = await capabilities.lrclib.searchMatches(q);
+          for (final m in ms) {
+            if (t.durationMs > 0 &&
+                (m.durationMs - t.durationMs).abs() > 3000) {
+              continue;
+            }
+            final key = '${m.trackName}|${m.artistName}';
+            votes[key] = (votes[key] ?? 0) + 1;
+            meta[key] = m;
+            if ((votes[key] ?? 0) >= 3) break;
+          }
+          if (votes.isNotEmpty &&
+              votes.values.reduce((a, b) => a > b ? a : b) >= 3) {
+            break;
+          }
+        }
+        if (votes.isEmpty) {
+          await _library.applyEnrichment(
+              id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
+          _lyricsQueue.add((
+            track: t,
+            title: t.title,
+            artist: t.artist,
+            cachedLrc: null,
+          ));
+          onSoftError?.call('歌词/元数据补全 · ${t.title}',
+              StateError('在线歌词库未匹配到结果（已检索 ${queries.length} 组关键词）'));
+          onStep?.call(t.title, 1.0, '完成');
+          completed++;
+          continue;
+        }
+        var bestKey = '';
+        var bestVotes = -1;
+        votes.forEach((k, v) {
+          if (v > bestVotes) {
+            bestVotes = v;
+            bestKey = k;
+          }
+        });
+        final best = meta[bestKey]!;
+        final newTitle = best.trackName.isNotEmpty ? best.trackName : t.title;
+        final newArtist = best.artistName.isNotEmpty ? best.artistName : t.artist;
+        onStep?.call(t.title, 0.85, '写回曲库');
+        await _library.applyEnrichment(
+            id: t.id, title: newTitle, artist: newArtist, trackNo: fnNo);
+        if (t.album.isEmpty) {
+          onSoftError?.call(
+              '专辑补全 · ${t.title}', StateError('指纹未匹配，文字检索不含专辑信息'));
+        }
+        final lrc =
+            best.syncedLrc.trim().isNotEmpty ? best.syncedLrc : best.plainLrc;
+        _lyricsQueue.add((
+          track: t,
+          title: newTitle,
+          artist: newArtist,
+          cachedLrc: lrc,
+        ));
+        ok++;
+        onStep?.call(t.title, 1.0, '完成');
+        completed++;
+      } on Object catch (e) {
+        onError?.call(t.title, e, [
+          '歌名',
+          if (t.artist.isEmpty) '歌手',
+          '歌词',
+        ]);
+        await _library.bumpEnrichAttempts(t.id);
+      }
+    }
+    return (ok, completed);
+  }
+
+  /// 阶段 3：独立歌词队列（在线歌词 → 本地 .lrc → Whisper 音频转文字）。
+  Future<(int, int)> lyricsPending({
+    void Function(String currentTitle, int done, int total)? onProgress,
+    void Function(String source, Object error)? onSoftError,
+    void Function(String title, double progress, String stepLabel)? onStep,
+  }) async {
+    if (_lyricsQueue.isEmpty) return (0, 0);
+    final batch = List.of(_lyricsQueue);
+    _lyricsQueue.clear();
+    final lrclibHealthy = await capabilities.lrclib.health();
+    var ok = 0;
+    var done = 0;
+    for (final item in batch) {
+      final t = item.track;
+      onProgress?.call(t.title, done, batch.length);
+      onStep?.call(t.title, 0.25, '检索歌词');
+      try {
+        var lrc = item.cachedLrc;
+        if ((lrc == null || lrc.trim().isEmpty) && lrclibHealthy) {
+          final hit = await capabilities.lrclib.getByFields(
+              title: item.title,
+              artist: item.artist,
+              durationMs: t.durationMs);
+          lrc = hit == null
+              ? null
+              : (hit.syncedLrc.trim().isNotEmpty
+                  ? hit.syncedLrc
+                  : hit.plainLrc);
+        }
+        if (lrc != null && lrc.trim().isNotEmpty) {
+          onStep?.call(t.title, 0.85, '保存歌词');
+          await _saveLyrics(t.id, lrc);
+          ok++;
+        } else if (await _adoptLocalSidecar(t)) {
+          ok++;
+        } else {
+          onStep?.call(t.title, 0.55, '音频转文字');
+          if (await _tryAsrFallback(t, onSoftError: onSoftError)) {
+            ok++;
+          } else {
+            onSoftError?.call('歌词补全 · ${t.title}',
+                StateError('未找到在线/本地歌词，语音识别未产出文本'));
+          }
+        }
+        onStep?.call(t.title, 1.0, '完成');
+      } on Object catch (e) {
+        onSoftError?.call('歌词补全 · ${t.title}', e);
+      }
+      done++;
+    }
+    return (ok, done);
+  }
 
   /// 处理一轮待补全曲目（顺序；每首独立成败）。
   ///
@@ -88,125 +323,24 @@ class EnrichmentService {
       {int limit = 20,
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String title, Object error, List<String> stages)? onError,
-      void Function(String source, Object error)? onSoftError}) async {
-    // builtin.lrclib 批次级自检门：歌词库是识别链（指纹产物 + 文字链）的
-    // 共同底座——不健康 → 元数据批快速短路不硬试，调用方按 (0,0) 诚实中断。
+      void Function(String source, Object error)? onSoftError,
+      void Function(String title, double progress, String stepLabel)? onStep}) async {
     if (!await capabilities.lrclib.health()) {
       onSoftError?.call('补全元数据批',
           StateError('「${capabilities.lrclib.name}」自检未通过：元数据批暂停服务'));
       return (0, 0);
     }
-    final pending = await _library.needsEnrichment(limit: limit);
-    var ok = 0;
-    var completed = 0;
-    for (final t in pending) {
-      onProgress?.call(t.title, completed, pending.length);
-      try {
-        if (await _enrichOne(t, onSoftError: onSoftError)) {
-          ok++;
-        }
-        completed++;
-      } on Object catch (e) {
-        // 单首失败不阻断整轮：硬失败计数 +1（≥3 暂出池），阶段时刻不打
-        // ——进度条如实停在未处理，待手动重试或网络恢复。
-        onError?.call(t.title, e, [
-          '歌名',
-          if (t.artist.isEmpty) '歌手',
-          '歌词',
-        ]);
-        await _library.bumpEnrichAttempts(t.id);
-      }
-    }
+    await fingerprintPending(
+        limit: limit, onProgress: onProgress, onSoftError: onSoftError);
+    final (ok, completed) = await applyFilteredMetadataPending(
+      limit: limit,
+      onProgress: onProgress,
+      onError: onError,
+      onSoftError: onSoftError,
+      onStep: onStep,
+    );
+    await lyricsPending(onSoftError: onSoftError, onStep: onStep);
     return (ok, completed);
-  }
-
-  Future<bool> _enrichOne(Track t,
-      {void Function(String source, Object error)? onSoftError}) async {
-    // 音轨号种子：文件基名前导曲号（AcoustID releases 稀缺——提取件/
-    // 无标签件的音轨号主要来自文件名本身）；已有曲号（tag/既往采纳）
-    // 优先，种子只补空。
-    final fnNo = t.trackNo > 0 ? null : leadingTrackNo(_fileBase(t.path));
-    // 指纹优先链（builtin.recognize 插件）：真·音频内容识别——链内任何
-    // 失败（key 无效/网络/无匹配）都在插件内收口为 null → 回退文字链，
-    // 绝不炸掉整曲（否则文字链永远没机会跑，所有曲目全部卡死）。
-    final match = await capabilities.recognize.identify(t,
-        onSoftError: onSoftError);
-    if (match != null) {
-      // 歌词先取（用匹配元数据，不依赖库内写回；builtin.lrclib 插件）——
-      // 网络失败在写回前抛出，曲目留池待重试。
-      final hit = await capabilities.lrclib.getByFields(
-          title: match.title,
-          artist: match.artist,
-          durationMs: t.durationMs);
-      final lrc = hit == null
-          ? null
-          : (hit.syncedLrc.trim().isNotEmpty ? hit.syncedLrc : hit.plainLrc);
-      // 专辑/音轨来自 AcoustID releases——有值采纳，无值传 null（保持
-      // 原值，时刻照打：确认无也结案，与歌名行同语义）。
-      await _library.applyEnrichment(
-          id: t.id,
-          title: match.title,
-          artist: match.artist,
-          album: match.album.isNotEmpty ? match.album : null,
-          trackNo: match.trackNo > 0 ? match.trackNo : fnNo);
-      if (lrc != null && lrc.trim().isNotEmpty) {
-        await _saveLyrics(t.id, lrc);
-      }
-      return true;
-    }
-    // 回退链：本地 NLP 构造候选搜索词（文字线索）
-    final queries =
-        nlp.buildQueries(rawTitle: t.title, fileName: _fileBase(t.path));
-    if (queries.isEmpty) {
-      await _library.applyEnrichment(
-          id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
-      return false;
-    }
-
-    // 网络搜索 + 时长锚定 + 跨查询投票（同一 歌名|歌手 被多个查询命中=高置信）
-    final votes = <String, int>{};
-    final meta = <String, LrcMatch>{};
-    for (final q in queries) {
-      final ms = await capabilities.lrclib.searchMatches(q);
-      for (final m in ms) {
-        if (t.durationMs > 0 &&
-            (m.durationMs - t.durationMs).abs() > 3000) {
-          continue;
-        }
-        final key = '${m.trackName}|${m.artistName}';
-        votes[key] = (votes[key] ?? 0) + 1;
-        meta[key] = m;
-        if ((votes[key] ?? 0) >= 3) {
-          break;
-        }
-      }
-      if (votes.isNotEmpty && votes.values.reduce((a, b) => a > b ? a : b) >= 3) {
-        break;
-      }
-    }
-    if (votes.isEmpty) {
-      // 无匹配：保留归一化歌名，标记已尝试（enrichedAt），避免无限重试
-      await _library.applyEnrichment(
-          id: t.id, title: t.title, artist: t.artist, trackNo: fnNo);
-      return false;
-    }
-    var bestKey = '';
-    var bestVotes = -1;
-    votes.forEach((k, v) {
-      if (v > bestVotes) {
-        bestVotes = v;
-        bestKey = k;
-      }
-    });
-    final best = meta[bestKey]!;
-    final newTitle = best.trackName.isNotEmpty ? best.trackName : t.title;
-    final newArtist = best.artistName.isNotEmpty ? best.artistName : t.artist;
-
-    await _library.applyEnrichment(
-        id: t.id, title: newTitle, artist: newArtist, trackNo: fnNo);
-    await _saveLyrics(
-        t.id, best.syncedLrc.trim().isNotEmpty ? best.syncedLrc : best.plainLrc);
-    return true;
   }
 
   String _fileBase(String path) {
@@ -224,26 +358,29 @@ class EnrichmentService {
   Future<(int, int)> coverPending(
       {int limit = 20,
       void Function(String currentTitle, int done, int total)? onProgress,
-      void Function(String source, Object error)? onSoftError}) async {
-    // builtin.cover 批次级自检门（缓存位/内嵌/同名图不依赖网络，但在线
-    // 段是主来源——不健康 → 封面批快速短路，下一轮 runOnce 自然重试）。
-    if (!await capabilities.cover.health()) {
-      onSoftError?.call('补全封面批',
-          StateError('「${capabilities.cover.name}」自检未通过：封面批暂停服务'));
-      return (0, 0);
-    }
+      void Function(String source, Object error)? onSoftError,
+      void Function(String title, double progress, String stepLabel)? onStep}) async {
     if (capabilities.cover.chain == null) {
       return (0, 0);
+    }
+    // 在线探测失败时不阻断整批：降级为 allowOnline: false，继续提取本地内嵌/同名封面。
+    final allowOnline = await capabilities.cover.health();
+    if (!allowOnline) {
+      onSoftError?.call('补全封面批',
+          StateError('在线封面服务暂不可用，本轮仅提取本地内嵌与同名封面'));
     }
     final pending = await _library.coverPending(limit: limit);
     var ok = 0;
     var done = 0;
     for (final t in pending) {
       onProgress?.call(t.title, done, pending.length);
-      final f = await capabilities.cover.coverFor(t);
+      onStep?.call(t.title, 0.30, '本地/在线检索');
+      final f = await capabilities.cover.coverFor(t, allowOnline: allowOnline);
+      onStep?.call(t.title, 0.90, '缓存落盘');
       if (f != null) {
         ok++;
       }
+      onStep?.call(t.title, 1.0, '完成');
       done++;
     }
     return (ok, done);
@@ -269,7 +406,8 @@ class EnrichmentService {
       String? modelId,
       void Function(String currentTitle, int done, int total)? onProgress,
       void Function(String title, Object error, List<String> stages)? onError,
-      void Function(String source, Object error)? onSoftError}) async {
+      void Function(String source, Object error)? onSoftError,
+      void Function(String title, double progress, String stepLabel)? onStep}) async {
     final yamnet = capabilities.yamnet;
     if (!await yamnet.health()) {
       // builtin.yamnet 自检未通过（端口缺失/模型未就绪/会话级禁用）：
@@ -285,6 +423,7 @@ class EnrichmentService {
     var completed = 0;
     for (final t in pending) {
       onProgress?.call(t.title, completed, pending.length);
+      onStep?.call(t.title, 0.25, '解码与声学推理');
       try {
         final emb = await yamnet.embed(t.path, durationMs: t.durationMs);
         if (emb == null) {
@@ -295,6 +434,7 @@ class EnrichmentService {
               StateError('embedding port unavailable'));
           break;
         }
+        onStep?.call(t.title, 0.80, '向量落库');
         if (emb.vector.length != kEmbeddingDim || emb.dim != kEmbeddingDim) {
           throw Exception('嵌入维度不符：${emb.vector.length}');
         }
@@ -305,6 +445,7 @@ class EnrichmentService {
           dim: kEmbeddingDim,
           vec: Uint8List.sublistView(f),
         );
+        onStep?.call(t.title, 1.0, '完成');
         ok++;
         completed++;
       } on Object catch (e) {
@@ -330,12 +471,14 @@ class EnrichmentService {
   Future<(int, int)> lyricVectorPending(
       {int limit = 20,
       void Function(String currentTitle, int done, int total)? onProgress,
-      void Function(String source, Object error)? onSoftError}) async {
+      void Function(String source, Object error)? onSoftError,
+      void Function(String title, double progress, String stepLabel)? onStep}) async {
     final pending = await _vectors.poolForLyricVector(limit: limit);
     var ok = 0;
     var completed = 0;
     for (final t in pending) {
       onProgress?.call(t.title, completed, pending.length);
+      onStep?.call(t.title, 0.25, '读取歌词');
       try {
         final meta = await _library.lyricsMetaOf(t.id);
         final path = meta?.lrcPath;
@@ -343,7 +486,9 @@ class EnrichmentService {
           throw Exception('歌词文件缺失：$path');
         }
         final lrc = await File(path).readAsString();
+        onStep?.call(t.title, 0.65, '词域嵌入');
         final vec = lyricEmbedding(lrc);
+        onStep?.call(t.title, 0.85, '向量落库');
         await _vectors.upsertVector(
           trackId: t.id,
           model: kLyricVectorModel,
@@ -351,6 +496,7 @@ class EnrichmentService {
           vec: Uint8List.sublistView(vec),
           kind: 'lyrics',
         );
+        onStep?.call(t.title, 1.0, '完成');
         ok++;
         completed++;
       } on Object catch (e) {
@@ -360,6 +506,40 @@ class EnrichmentService {
       }
     }
     return (ok, completed);
+  }
+
+  Future<bool> _tryAsrFallback(Track t,
+      {void Function(String source, Object error)? onSoftError}) async {
+    final port = asrPort;
+    if (port == null) return false;
+    try {
+      final text = await port.transcribeToLrc(t.path, durationMs: t.durationMs);
+      if (text == null || text.trim().isEmpty) return false;
+      await _saveLyrics(t.id, text);
+      return true;
+    } on Object catch (e) {
+      onSoftError?.call('语音识别 · ${t.title}', e);
+      return false;
+    }
+  }
+
+  Future<bool> _adoptLocalSidecar(Track t) async {
+    final dot = t.path.lastIndexOf('.');
+    final sidecar = '${dot < 0 ? t.path : t.path.substring(0, dot)}.lrc';
+    final f = File(sidecar);
+    if (!f.existsSync()) return false;
+    try {
+      final text = await f.readAsString();
+      if (text.trim().isEmpty) return false;
+      await _library.upsertLyricsMeta(
+        trackId: t.id,
+        kind: 'sidecar',
+        lrcPath: f.path,
+      );
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   Future<void> _saveLyrics(int trackId, String lrc) async {

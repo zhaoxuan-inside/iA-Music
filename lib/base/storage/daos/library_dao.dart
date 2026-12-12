@@ -282,17 +282,30 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
 
   // ── 删除面（曲库内移除一首；文件删除由调用方处理） ────────────────────
 
+  /// 清理曲目列表在所有关联子表中的引用（FTS / 歌单条目 / 播放历史 /
+  /// 歌词元数据 / 特征向量），必须在删除 tracks 主行前调用以满足外键约束。
+  Future<void> _deleteTrackRefs(List<int> ids) async {
+    if (ids.isEmpty) return;
+    for (final id in ids) {
+      await _deleteFts(id);
+    }
+    const chunkSize = 400;
+    for (var i = 0; i < ids.length; i += chunkSize) {
+      final chunk = ids.sublist(i, (i + chunkSize).clamp(0, ids.length));
+      await (delete(playlistTracks)..where((pt) => pt.trackId.isIn(chunk))).go();
+      await (delete(playHistory)..where((h) => h.trackId.isIn(chunk))).go();
+      await (delete(lyricsMeta)..where((m) => m.trackId.isIn(chunk))).go();
+      await (delete(trackVectors)..where((v) => v.trackId.isIn(chunk))).go();
+    }
+  }
+
   /// 彻底移除一首曲目：FTS / 歌单条目（含喜欢）/ 播放历史 / 歌词元数据 /
   /// 嵌入向量（音频+歌词）/ 主行。
   /// 外键已开启（beforeOpen PRAGMA），先清引用行再删主行——向量表 v12 起
   /// 独立成表，漏清会让主行删除炸 FK。
   Future<void> purgeTrack(int id) {
     return transaction(() async {
-      await _deleteFts(id);
-      await (delete(playlistTracks)..where((pt) => pt.trackId.equals(id))).go();
-      await (delete(playHistory)..where((h) => h.trackId.equals(id))).go();
-      await (delete(lyricsMeta)..where((m) => m.trackId.equals(id))).go();
-      await (delete(trackVectors)..where((v) => v.trackId.equals(id))).go();
+      await _deleteTrackRefs([id]);
       await (delete(tracks)..where((t) => t.id.equals(id))).go();
     });
   }
@@ -714,9 +727,7 @@ class LibraryDao extends DatabaseAccessor<IaDatabase> with _$LibraryDaoMixin {
       final ids = await (select(tracks)..where((t) => t.rootId.equals(rootId)))
           .map((r) => r.id)
           .get();
-      for (final id in ids) {
-        await _deleteFts(id);
-      }
+      await _deleteTrackRefs(ids);
       await (delete(tracks)..where((t) => t.rootId.equals(rootId))).go();
       await (delete(repositoryRoots)..where((r) => r.id.equals(rootId))).go();
     });

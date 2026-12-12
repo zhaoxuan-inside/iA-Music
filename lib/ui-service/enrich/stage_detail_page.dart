@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/config/asr_config.dart';
 import '../../app/config/embedding_config.dart';
 import '../../app/providers.dart';
 import '../../ui-base/theme/design_tokens.dart';
@@ -15,9 +16,19 @@ import '../../abstract/models/track.dart';
 import 'enrich_state.dart';
 import '../library/library_state.dart';
 import 'process_failures.dart';
+import '../shared/asr_model_sheet.dart';
 import '../shared/embedding_model_sheet.dart';
 import '../../ui-base/ui_kit.dart';
 import '../shared/process_detail_view.dart';
+
+/// 阶段 UI 展示名：将内部表征术语映射为面向用户的白话名称。
+String stageDisplayName(String stage) => switch (stage) {
+      '提取' => '下载',
+      '音轨' => '曲目序号',
+      '歌曲表征' => '听感分析',
+      '歌词表征' => '歌词分析',
+      _ => stage,
+    };
 
 class StageDetailPage extends ConsumerWidget {
   const StageDetailPage({required this.stage, super.key});
@@ -34,6 +45,13 @@ class StageDetailPage extends ConsumerWidget {
     final current = enrich.stageCurrent[stage];
     final tracks =
         ref.watch(tracksProvider(TrackSort.title)).value ?? const <Track>[];
+    final doneIds = switch (stage) {
+      '歌曲表征' => ref.watch(vectorTrackIdsProvider('audio')).value ?? const <int>{},
+      '歌词表征' => ref.watch(vectorTrackIdsProvider('lyrics')).value ?? const <int>{},
+      '歌词' => ref.watch(lyricsTrackIdsProvider).value ?? const <int>{},
+      _ => const <int>{},
+    };
+    final step = enrich.stageSteps[stage];
     final failedTitles = {
       for (final f in ref.watch(processFailuresProvider))
         if (f.kind.contains(stage)) f.title,
@@ -42,22 +60,32 @@ class StageDetailPage extends ConsumerWidget {
     final frac = row.total <= 0 ? 0.0 : (row.done / row.total).clamp(0.0, 1.0);
     final ctrl = ref.read(enrichProvider.notifier);
 
+    final items = [
+      for (final t in tracks)
+        _trackTaskItem(
+            context, ref, t, enrich, current, step, doneIds, failedTitles),
+    ]..sort((a, b) {
+        int rank(ProcessTaskStatus s) => switch (s) {
+              ProcessTaskStatus.running => 0,
+              ProcessTaskStatus.failed => 1,
+              ProcessTaskStatus.pending => 2,
+              ProcessTaskStatus.paused => 3,
+              ProcessTaskStatus.done => 4,
+            };
+        return rank(a.status).compareTo(rank(b.status));
+      });
+
     return ProcessDetailView(
-      title: stage,
-      subtitle: '后台补全阶段 · 全部失败日志收口于系统日志',
+      title: stageDisplayName(stage),
+      subtitle: '',
       doneCount: row.done,
       failedCount: row.failed,
       waitCount: wait,
       overallFraction: frac,
       currentTask: current,
       extraSection: [
+        if (stage == '歌词') ..._asrModelSection(context, ref),
         if (stage == '歌曲表征') ..._modelSection(context, ref),
-        if (stage == '歌词表征')
-          const Text(
-              '词域哈希嵌入 lyr-hashing-256-v1 · 宿主 Dart 纯计算（无模型无网络），'
-              '喂歌词相似电台。删除向量后重跑补全即重算。',
-              style: TextStyle(
-                  fontSize: 12.5, height: 1.6, color: Color(0xFF6A6A6A))),
       ],
       onBatchStart: !enrich.running
           ? () => unawaited(ctrl.runOnce())
@@ -65,10 +93,7 @@ class StageDetailPage extends ConsumerWidget {
       onBatchPause: enrich.running ? ctrl.pause : null,
       onBatchRetry: () => unawaited(ctrl.runOnce(reset: true)),
       onBatchDelete: () => unawaited(_clearStage(context, ref)),
-      tasks: [
-        for (final t in tracks)
-          _trackTaskItem(context, ref, t, enrich, current, failedTitles),
-      ],
+      tasks: items,
     );
   }
 
@@ -78,6 +103,8 @@ class StageDetailPage extends ConsumerWidget {
     Track t,
     EnrichState enrich,
     String? current,
+    ({String title, double progress, String stepLabel})? step,
+    Set<int> doneIds,
     Set<String> failedTitles,
   ) {
     final ctrl = ref.read(enrichProvider.notifier);
@@ -86,12 +113,20 @@ class StageDetailPage extends ConsumerWidget {
         ? ProcessTaskStatus.running
         : enrich.paused
             ? ProcessTaskStatus.paused
-            : _inferTrackStatus(t, failedTitles);
+            : _inferTrackStatus(t, doneIds, failedTitles);
+    final liveStep = isCurrent && step != null && step.title == t.title
+        ? step
+        : null;
+    final progress = status == ProcessTaskStatus.done
+        ? 1.0
+        : (liveStep?.progress ?? (isCurrent ? 0.15 : 0.0));
     return ProcessTaskItem(
       title: t.title,
       status: status,
-      progress: status == ProcessTaskStatus.done ? 1.0 : 0.0,
-      meta: '${t.artistDisplay} · $stage',
+      progress: progress,
+      steps: const [],
+      currentStep: null,
+      meta: '${t.artistDisplay} · ${stageDisplayName(stage)}',
       onStart: !enrich.running && status != ProcessTaskStatus.done
           ? () => unawaited(ctrl.runOnce())
           : null,
@@ -103,12 +138,14 @@ class StageDetailPage extends ConsumerWidget {
     );
   }
 
-  ProcessTaskStatus _inferTrackStatus(Track t, Set<String> failedTitles) {
+  ProcessTaskStatus _inferTrackStatus(
+      Track t, Set<int> doneIds, Set<String> failedTitles) {
     final done = switch (stage) {
       '封面' => t.coverPath != null && t.coverPath!.isNotEmpty,
       '歌手' => t.artist.isNotEmpty,
       '专辑' => t.album.isNotEmpty,
       '音轨' => t.trackNo > 0,
+      '歌词' || '歌曲表征' || '歌词表征' => doneIds.contains(t.id),
       _ => !t.needsMeta,
     };
     if (done) return ProcessTaskStatus.done;
@@ -127,13 +164,13 @@ class StageDetailPage extends ConsumerWidget {
           .read(vectorRepoProvider)
           .clearVectors(kind: kind, model: model);
       if (context.mounted) {
-        showWpToast(context, title: stage, message: '已清空 $n 条向量');
+        showWpToast(context, title: stageDisplayName(stage), message: '已清空 $n 条分析记录');
       }
       return;
     }
     await ref.read(libraryRepoProvider).resetForRetry();
     if (context.mounted) {
-      showWpToast(context, title: stage, message: '已重置本阶段待处理状态');
+      showWpToast(context, title: stageDisplayName(stage), message: '已重置本阶段待处理状态');
     }
   }
 
@@ -150,8 +187,53 @@ class StageDetailPage extends ConsumerWidget {
       await ref.read(libraryRepoProvider).resetForRetry();
     }
     if (context.mounted) {
-      showWpToast(context, title: stage, message: '已重置「${t.title}」任务状态');
+      showWpToast(context, title: stageDisplayName(stage), message: '已重置「${t.title}」任务状态');
     }
+  }
+
+  List<Widget> _asrModelSection(BuildContext context, WidgetRef ref) {
+    final activeId =
+        ref.watch(activeAsrModelIdProvider).value ?? kAsrDefaultModel;
+    return [
+      Text('语音识别模型',
+          style: TextStyle(
+              fontSize: 13,
+              fontWeight: IaType.semibold,
+              color: context.ia.textMid)),
+      const SizedBox(height: IaSpacing.s),
+      InkWell(
+        onTap: () => showAsrModelSheet(context, ref),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+              horizontal: IaSpacing.m, vertical: IaSpacing.l),
+          decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: context.ia.hairline))),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('当前模型',
+                      style: TextStyle(
+                          fontSize: IaType.list, color: context.ia.textHi)),
+                  const SizedBox(height: IaSpacing.xs),
+                  Text(
+                      activeId == kAsrDefaultModel
+                          ? '内置默认模型'
+                          : '自定义模型',
+                      style: TextStyle(
+                          fontSize: 12.5, color: context.ia.textLow)),
+                ],
+              ),
+            ),
+            Text('更换',
+                style: TextStyle(
+                    fontSize: 13.5,
+                    color: Theme.of(context).extension<IaPalette>()!.accent)),
+          ]),
+        ),
+      ),
+    ];
   }
 
   /// 歌曲表征 · 模型配置段（换模型/恢复内置 → 共享面板）。
@@ -159,7 +241,7 @@ class StageDetailPage extends ConsumerWidget {
     final activeId =
         ref.watch(activeModelIdProvider).value ?? kEmbeddingModel;
     return [
-      Text('模型配置',
+      Text('分析模型',
           style: TextStyle(
               fontSize: 13,
               fontWeight: IaType.semibold,
@@ -177,20 +259,20 @@ class StageDetailPage extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('推理模型',
+                  Text('当前模型',
                       style: TextStyle(
                           fontSize: IaType.list, color: context.ia.textHi)),
                   const SizedBox(height: IaSpacing.xs),
                   Text(
                       activeId == kEmbeddingModel
-                          ? '内置 YAMNet · $kEmbeddingModel'
-                          : '自定义 · $activeId',
+                          ? '内置默认模型'
+                          : '自定义模型',
                       style: TextStyle(
                           fontSize: 12.5, color: context.ia.textLow)),
                 ],
               ),
             ),
-            Text('更换 ›',
+            Text('更换',
                 style: TextStyle(
                     fontSize: 13.5,
                     color: Theme.of(context).extension<IaPalette>()!.accent)),

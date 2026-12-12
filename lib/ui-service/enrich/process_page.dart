@@ -35,28 +35,28 @@ import 'stage_detail_page.dart';
 
 /// 任务视觉档案：专属饱和色 + 简洁语义字符（封面面身份锚定）。
 class _TaskSkin {
-  const _TaskSkin(this.color, this.symbol);
+  const _TaskSkin(this.color, this.icon);
 
   final Color color;
-  final String symbol;
+  final IconData icon;
 }
 
-const _extractSkin = _TaskSkin(Color(0xFFFA6800), '⊕');
+const _extractSkin = _TaskSkin(Color(0xFFFA6800), Icons.download_outlined);
 
 /// 阶段任务皮肤（键 = 阶段名，与 DAO 口径一致）；未登记的标签回退钢灰。
 const _stageSkins = <String, _TaskSkin>{
-  '歌名': _TaskSkin(Color(0xFF1BA1E2), '♪'),
-  '歌词': _TaskSkin(Color(0xFFAA00FF), '≡'),
-  '封面': _TaskSkin(Color(0xFF00ABA9), '▣'),
-  '歌手': _TaskSkin(Color(0xFFF472D0), '◎'),
-  '专辑': _TaskSkin(Color(0xFF6A00FF), '⊙'),
-  '音轨': _TaskSkin(Color(0xFF60A917), '#'),
+  '歌名': _TaskSkin(Color(0xFF1BA1E2), Icons.music_note_outlined),
+  '歌词': _TaskSkin(Color(0xFFAA00FF), Icons.lyrics_outlined),
+  '封面': _TaskSkin(Color(0xFF00ABA9), Icons.image_outlined),
+  '歌手': _TaskSkin(Color(0xFFF472D0), Icons.person_outline),
+  '专辑': _TaskSkin(Color(0xFF6A00FF), Icons.album_outlined),
+  '音轨': _TaskSkin(Color(0xFF60A917), Icons.format_list_numbered),
   // 原「向量」拆分为两枚表征磁贴：词域（宿主纯计算）/ 声学（TFLite）。
-  '歌词表征': _TaskSkin(Color(0xFFB4009E), '≈'),
-  '歌曲表征': _TaskSkin(Color(0xFF647687), '∴'),
+  '歌词表征': _TaskSkin(Color(0xFFB4009E), Icons.auto_awesome_outlined),
+  '歌曲表征': _TaskSkin(Color(0xFF647687), Icons.graphic_eq),
 };
 
-const _fallbackSkin = _TaskSkin(Color(0xFF647687), '❖');
+const _fallbackSkin = _TaskSkin(Color(0xFF647687), Icons.extension_outlined);
 
 /// 进度面三态色（随亮/暗态自动适配，保证双态对比度）。
 Color _progressPanel(BuildContext context) =>
@@ -83,7 +83,7 @@ class ProcessPage extends ConsumerWidget {
     final hiddenIds = <String>[
       if (isHidden('提取')) '提取',
       for (final s in stages)
-        if (isHidden(s.label)) s.label,
+        if (s.label != '音轨' && isHidden(s.label)) s.label,
     ];
     final done = tasks.where((t) => t.status == CollectStatusCol.done).length;
     final failed =
@@ -97,9 +97,8 @@ class ProcessPage extends ConsumerWidget {
       backgroundColor: context.ia.canvas,
       body: HubPage(
         header: const PageHeader(
-          kicker: '后台任务',
+          kicker: '设置',
           title: '歌曲处理',
-          subtitle: '提取 · 歌名 · 歌词 · 封面 · 歌手 · 专辑 · 音轨 · 向量',
         ),
         children: [
           // ── 九枚处理磁贴：封面面=任务身份（专属色+主图形+TASK 小标，
@@ -111,125 +110,6 @@ class ProcessPage extends ConsumerWidget {
             pageId: 'process',
             spacing: 8,
             specs: [
-              if (!isHidden('提取'))
-                TileSpec(
-                  tileId: '提取',
-                  defaultW: 2,
-                  defaultH: 1,
-                  defaultColor: _extractSkin.color,
-                  onTap: tasks.isEmpty ? null : () => openExtractTasks(context),
-                  onDelete: () => _confirmRemoveTile(context, ref, '提取'),
-                  covers: [
-                    (ctx, side, onColor) => _processCoverFace(
-                      label: '提取',
-                      skin: _extractSkin,
-                      kicker: 'TASK 01',
-                      side: side,
-                    ),
-                  ],
-                  name: (ctx, side, onColor) => _processProgressFace(
-                    context: ctx,
-                    label: '提取',
-                    skin: _extractSkin,
-                    done: done,
-                    failed: failed,
-                    total: tasks.length,
-                    current: runningTask,
-                    band: TileBand.small,
-                  ),
-                  infoWide: (ctx, side, onColor) => _processProgressFace(
-                    context: ctx,
-                    label: '提取',
-                    skin: _extractSkin,
-                    done: done,
-                    failed: failed,
-                    total: tasks.length,
-                    current: runningTask,
-                    band: TileBand.wide,
-                  ),
-                  infoTall: (ctx, side, onColor) => _processProgressFace(
-                    context: ctx,
-                    label: '提取',
-                    skin: _extractSkin,
-                    done: done,
-                    failed: failed,
-                    total: tasks.length,
-                    current: runningTask,
-                    band: TileBand.tall,
-                  ),
-                  infoLarge: (ctx, side, onColor) => _processProgressFace(
-                    context: ctx,
-                    label: '提取',
-                    skin: _extractSkin,
-                    done: done,
-                    failed: failed,
-                    total: tasks.length,
-                    current: runningTask,
-                    band: TileBand.large,
-                  ),
-                ),
-              for (final (i, s) in stages.indexed)
-                if (!isHidden(s.label))
-                  TileSpec(
-                    tileId: s.label,
-                    // 形状分档：歌曲表征用大正方形（最大工作量的阶段给最全
-                    // 的数据视图），其余小正方形。
-                    defaultW: s.label == '歌曲表征' ? 2 : 1,
-                    defaultH: s.label == '歌曲表征' ? 2 : 1,
-                    defaultColor: (_stageSkins[s.label] ?? _fallbackSkin).color,
-                    // 点击进阶段详情页（看当前处理进度；歌曲表征详情含模型配置）
-                    onTap: () => Navigator.of(context).push(zuneRoute<void>(
-                        builder: (_) => StageDetailPage(stage: s.label))),
-                    onDelete: () => _confirmRemoveTile(context, ref, s.label),
-                    covers: [
-                      (ctx, side, onColor) => _processCoverFace(
-                        label: s.label,
-                        skin: _stageSkins[s.label] ?? _fallbackSkin,
-                        kicker: 'TASK ${(i + 2).toString().padLeft(2, '0')}',
-                        side: side,
-                      ),
-                    ],
-                    name: (ctx, side, onColor) => _processProgressFace(
-                      context: ctx,
-                      label: s.label,
-                      skin: _stageSkins[s.label] ?? _fallbackSkin,
-                      done: s.done,
-                      failed: s.failed,
-                      total: s.total,
-                      current: enrich.stageCurrent[s.label],
-                      band: TileBand.small,
-                    ),
-                    infoWide: (ctx, side, onColor) => _processProgressFace(
-                      context: ctx,
-                      label: s.label,
-                      skin: _stageSkins[s.label] ?? _fallbackSkin,
-                      done: s.done,
-                      failed: s.failed,
-                      total: s.total,
-                      current: enrich.stageCurrent[s.label],
-                      band: TileBand.wide,
-                    ),
-                    infoTall: (ctx, side, onColor) => _processProgressFace(
-                      context: ctx,
-                      label: s.label,
-                      skin: _stageSkins[s.label] ?? _fallbackSkin,
-                      done: s.done,
-                      failed: s.failed,
-                      total: s.total,
-                      current: enrich.stageCurrent[s.label],
-                      band: TileBand.tall,
-                    ),
-                    infoLarge: (ctx, side, onColor) => _processProgressFace(
-                      context: ctx,
-                      label: s.label,
-                      skin: _stageSkins[s.label] ?? _fallbackSkin,
-                      done: s.done,
-                      failed: s.failed,
-                      total: s.total,
-                      current: enrich.stageCurrent[s.label],
-                      band: TileBand.large,
-                    ),
-                  ),
               TileSpec(
                 tileId: 'add',
                 defaultColor: context.ia.canvas,
@@ -277,6 +157,125 @@ class ProcessPage extends ConsumerWidget {
                 infoLarge: (ctx, side, onColor) => _addProcessInfoFace(
                     ctx, hiddenCount: hiddenIds.length, side: side, onColor: onColor, large: true),
               ),
+              if (!isHidden('提取'))
+                TileSpec(
+                  tileId: '提取',
+                  defaultW: 2,
+                  defaultH: 1,
+                  defaultColor: _extractSkin.color,
+                  onTap: () => openExtractTasks(context),
+                  onDelete: () => _confirmRemoveTile(context, ref, '提取'),
+                  covers: [
+                    (ctx, side, onColor) => _processCoverFace(
+                      label: stageDisplayName('提取'),
+                      skin: _extractSkin,
+                      kicker: '',
+                      side: side,
+                    ),
+                  ],
+                  name: (ctx, side, onColor) => _processProgressFace(
+                    context: ctx,
+                    label: stageDisplayName('提取'),
+                    skin: _extractSkin,
+                    done: done,
+                    failed: failed,
+                    total: tasks.length,
+                    current: runningTask,
+                    band: TileBand.small,
+                  ),
+                  infoWide: (ctx, side, onColor) => _processProgressFace(
+                    context: ctx,
+                    label: stageDisplayName('提取'),
+                    skin: _extractSkin,
+                    done: done,
+                    failed: failed,
+                    total: tasks.length,
+                    current: runningTask,
+                    band: TileBand.wide,
+                  ),
+                  infoTall: (ctx, side, onColor) => _processProgressFace(
+                    context: ctx,
+                    label: stageDisplayName('提取'),
+                    skin: _extractSkin,
+                    done: done,
+                    failed: failed,
+                    total: tasks.length,
+                    current: runningTask,
+                    band: TileBand.tall,
+                  ),
+                  infoLarge: (ctx, side, onColor) => _processProgressFace(
+                    context: ctx,
+                    label: stageDisplayName('提取'),
+                    skin: _extractSkin,
+                    done: done,
+                    failed: failed,
+                    total: tasks.length,
+                    current: runningTask,
+                    band: TileBand.large,
+                  ),
+                ),
+              for (final (i, s) in stages.where((s) => s.label != '音轨').indexed)
+                if (!isHidden(s.label))
+                  TileSpec(
+                    tileId: s.label,
+                    // 形状分档：歌曲表征用大正方形（最大工作量的阶段给最全
+                    // 的数据视图），其余小正方形。
+                    defaultW: s.label == '歌曲表征' ? 2 : 1,
+                    defaultH: s.label == '歌曲表征' ? 2 : 1,
+                    defaultColor: (_stageSkins[s.label] ?? _fallbackSkin).color,
+                    // 点击进阶段详情页（看当前处理进度；歌曲表征详情含模型配置）
+                    onTap: () => Navigator.of(context).push(zuneRoute<void>(
+                        builder: (_) => StageDetailPage(stage: s.label))),
+                    onDelete: () => _confirmRemoveTile(context, ref, s.label),
+                    covers: [
+                      (ctx, side, onColor) => _processCoverFace(
+                        label: stageDisplayName(s.label),
+                        skin: _stageSkins[s.label] ?? _fallbackSkin,
+                        kicker: '',
+                        side: side,
+                      ),
+                    ],
+                    name: (ctx, side, onColor) => _processProgressFace(
+                      context: ctx,
+                      label: stageDisplayName(s.label),
+                      skin: _stageSkins[s.label] ?? _fallbackSkin,
+                      done: s.done,
+                      failed: s.failed,
+                      total: s.total,
+                      current: enrich.stageCurrent[s.label],
+                      band: TileBand.small,
+                    ),
+                    infoWide: (ctx, side, onColor) => _processProgressFace(
+                      context: ctx,
+                      label: stageDisplayName(s.label),
+                      skin: _stageSkins[s.label] ?? _fallbackSkin,
+                      done: s.done,
+                      failed: s.failed,
+                      total: s.total,
+                      current: enrich.stageCurrent[s.label],
+                      band: TileBand.wide,
+                    ),
+                    infoTall: (ctx, side, onColor) => _processProgressFace(
+                      context: ctx,
+                      label: stageDisplayName(s.label),
+                      skin: _stageSkins[s.label] ?? _fallbackSkin,
+                      done: s.done,
+                      failed: s.failed,
+                      total: s.total,
+                      current: enrich.stageCurrent[s.label],
+                      band: TileBand.tall,
+                    ),
+                    infoLarge: (ctx, side, onColor) => _processProgressFace(
+                      context: ctx,
+                      label: stageDisplayName(s.label),
+                      skin: _stageSkins[s.label] ?? _fallbackSkin,
+                      done: s.done,
+                      failed: s.failed,
+                      total: s.total,
+                      current: enrich.stageCurrent[s.label],
+                      band: TileBand.large,
+                    ),
+                  ),
             ],
           ),
         ],
@@ -287,15 +286,16 @@ class ProcessPage extends ConsumerWidget {
   /// 编辑态 ×：从歌曲处理页移除磁贴（可随时通过「添加」磁贴恢复）。
   Future<void> _confirmRemoveTile(
       BuildContext context, WidgetRef ref, String tileId) async {
+    final name = stageDisplayName(tileId);
     final ok = await _confirm(
-        context, '移除「$tileId」磁贴', '将从当前磁贴墙移除「$tileId」，后续可随时通过「添加」磁贴重新加回。',
+        context, '移除「$name」', '移除后可随时从「添加」中恢复。',
         actionLabel: '移除');
     if (!ok) {
       return;
     }
     await setTileConfig(ref, pageId: 'process', tileId: tileId, hidden: true);
     if (context.mounted) {
-      showWpToast(context, title: '歌曲处理', message: '已移除「$tileId」，可在「添加」中恢复');
+      showWpToast(context, title: '歌曲处理', message: '已移除「$name」，可在「添加」中恢复');
     }
   }
 
@@ -303,13 +303,13 @@ class ProcessPage extends ConsumerWidget {
   void _restoreRemovedTiles(
       BuildContext context, WidgetRef ref, List<String> hiddenIds) {
     if (hiddenIds.isEmpty) {
-      showWpToast(context, title: '歌曲处理', message: '全部处理磁贴都已在列表中');
+      showWpToast(context, title: '歌曲处理', message: '全部处理项都在列表中');
       return;
     }
-    showWpMenu(context, title: '添加歌曲处理磁贴', items: [
+    showWpMenu(context, title: '添加处理项', items: [
       for (final id in hiddenIds)
         (
-          '添加「$id」',
+          '添加「${stageDisplayName(id)}」',
           () => setTileConfig(ref, pageId: 'process', tileId: id, hidden: false),
         ),
     ]);
@@ -331,7 +331,7 @@ class ProcessPage extends ConsumerWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ADD TASK',
+          Text('添加',
               style: TextStyle(
                   fontSize: 10,
                   fontWeight: IaType.semibold,
@@ -340,8 +340,8 @@ class ProcessPage extends ConsumerWidget {
           SizedBox(height: big ? IaSpacing.s : IaSpacing.xs),
           Text(
               hiddenCount == 0
-                  ? '全部处理磁贴已在列'
-                  : '恢复已移除的处理磁贴',
+                  ? '全部已添加'
+                  : '恢复已移除项',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -352,8 +352,8 @@ class ProcessPage extends ConsumerWidget {
           const SizedBox(height: IaSpacing.xs),
           Text(
               hiddenCount == 0
-                  ? '删除任意处理磁贴后可在此加回'
-                  : '当前有 $hiddenCount 个磁贴可重新添加',
+                  ? '移除任意卡片后可在此恢复'
+                  : '有 $hiddenCount 项可恢复',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -398,7 +398,7 @@ class ProcessPage extends ConsumerWidget {
   }
 }
 
-/// 封面面（常显）：复用全局 [TileCoverFace]（纯饱和色 + 语义字符 logo）。
+/// 封面面（常显）：复用全局 [TileCoverFace]（纯饱和色 + 扁平矢量图标）。
 Widget _processCoverFace({
   required String label,
   required _TaskSkin skin,
@@ -408,8 +408,9 @@ Widget _processCoverFace({
     TileCoverFace(
       title: label,
       color: skin.color,
-      logo: skin.symbol,
-      kicker: kicker,
+      glyph: skin.icon,
+      showWatermark: false,
+      kicker: kicker.isEmpty ? null : kicker,
     );
 
 /// 进度面（换出）：深灰固定面板 + 任务色小标 + **按档位分档的数据视图**：

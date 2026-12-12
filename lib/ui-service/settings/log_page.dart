@@ -134,103 +134,123 @@ class _LogPageState extends ConsumerState<LogPage> {
     final entries = ref.watch(traceLogProvider).entries;
     final persist = ref.watch(logPersistProvider);
     final p = Theme.of(context).extension<IaPalette>()!;
+    final edge = edgeInsets(context);
+    final btnStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: IaSpacing.s),
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
 
     return Scaffold(
       backgroundColor: context.ia.canvas,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const PageHeader(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              edge.left,
+              topInset(context) + IaSpacing.l,
+              edge.right,
+              0,
+            ),
+            child: const PageHeader(
               kicker: '关于 · 日志',
               title: '系统日志',
-              subtitle: '全系统错误与插件日志 · 按时间倒序',
+              subtitle: '应用与插件运行日志',
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  IaSpacing.l, IaSpacing.s, IaSpacing.l, IaSpacing.s),
-              child: Wrap(
-                spacing: IaSpacing.s,
-                runSpacing: IaSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                edge.left, IaSpacing.m, edge.right, IaSpacing.s),
+            child: Wrap(
+              spacing: IaSpacing.s,
+              runSpacing: IaSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton(
+                  style: btnStyle.copyWith(
+                    padding: const WidgetStatePropertyAll(
+                        EdgeInsets.only(right: IaSpacing.s)),
+                  ),
+                  onPressed: entries.isEmpty
+                      ? null
+                      : () => unawaited(_copyAll(entries)),
+                  child: Text('一键复制',
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          color: entries.isEmpty
+                              ? context.ia.textLow
+                              : p.accent)),
+                ),
+                TextButton(
+                  style: btnStyle,
+                  onPressed: entries.isEmpty
+                      ? null
+                      : () => unawaited(_exportLogs(entries)),
+                  child: Text('一键导出',
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          color: entries.isEmpty
+                              ? context.ia.textLow
+                              : context.ia.textHi)),
+                ),
+                if (!_selecting)
                   TextButton(
-                    onPressed: entries.isEmpty
-                        ? null
-                        : () => unawaited(_copyAll(entries)),
-                    child: Text('一键复制',
+                    style: btnStyle,
+                    onPressed: entries.isEmpty ? null : _toggleSelectMode,
+                    child: Text('批量删除',
                         style: TextStyle(
                             fontSize: 13.5,
                             color: entries.isEmpty
                                 ? context.ia.textLow
-                                : p.accent)),
+                                : context.ia.textMid)),
+                  )
+                else ...[
+                  TextButton(
+                    style: btnStyle,
+                    onPressed: () => _toggleAll(entries.length),
+                    child: Text(
+                        _selected.length == entries.length ? '取消全选' : '全选',
+                        style: TextStyle(
+                            fontSize: 13.5, color: context.ia.textHi)),
                   ),
                   TextButton(
-                    onPressed: entries.isEmpty
+                    style: btnStyle,
+                    onPressed: _selected.isEmpty
                         ? null
-                        : () => unawaited(_exportLogs(entries)),
-                    child: Text('一键导出',
+                        : () => unawaited(_deleteSelected()),
+                    child: Text('删除 (${_selected.length})',
                         style: TextStyle(
                             fontSize: 13.5,
-                            color: entries.isEmpty
+                            color: _selected.isEmpty
                                 ? context.ia.textLow
-                                : context.ia.textHi)),
+                                : context.ia.error)),
                   ),
-                  if (!_selecting)
-                    TextButton(
-                      onPressed: entries.isEmpty ? null : _toggleSelectMode,
-                      child: Text('批量删除',
-                          style: TextStyle(
-                              fontSize: 13.5,
-                              color: entries.isEmpty
-                                  ? context.ia.textLow
-                                  : context.ia.textMid)),
-                    )
-                  else ...[
-                    TextButton(
-                      onPressed: () => _toggleAll(entries.length),
-                      child: Text(
-                          _selected.length == entries.length ? '取消全选' : '全选',
-                          style: TextStyle(
-                              fontSize: 13.5, color: context.ia.textHi)),
-                    ),
-                    TextButton(
-                      onPressed: _selected.isEmpty
-                          ? null
-                          : () => unawaited(_deleteSelected()),
-                      child: Text('删除 (${_selected.length})',
-                          style: TextStyle(
-                              fontSize: 13.5,
-                              color: _selected.isEmpty
-                                  ? context.ia.textLow
-                                  : context.ia.error)),
-                    ),
-                    TextButton(
-                      onPressed: _toggleSelectMode,
-                      child: Text('完成',
-                          style: TextStyle(
-                              fontSize: 13.5, color: p.accent)),
-                    ),
-                  ],
+                  TextButton(
+                    style: btnStyle,
+                    onPressed: _toggleSelectMode,
+                    child: Text('完成',
+                        style: TextStyle(fontSize: 13.5, color: p.accent)),
+                  ),
                 ],
-              ),
+              ],
             ),
-            if (persist)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    IaSpacing.l, 0, IaSpacing.l, IaSpacing.s),
-                child: Text('磁盘持久化已开启 · 单个 100MB 循环文件 trace.log',
-                    style: TextStyle(fontSize: 11.5, color: context.ia.textLow)),
-              ),
-            Expanded(
-              child: entries.isEmpty
-                  ? const EmptyState(
+          ),
+          Expanded(
+            child: entries.isEmpty
+                ? Padding(
+                    padding: edge,
+                    child: const EmptyState(
                       title: '暂无日志',
                       subtitle: '应用与插件运行期间的错误日志将统一记录在此',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(
-                          IaSpacing.l, IaSpacing.s, IaSpacing.l, 100),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.fromLTRB(
+                        edge.left,
+                        IaSpacing.s,
+                        edge.right,
+                        100 + bottomInset(context)),
                       itemCount: entries.length,
                       separatorBuilder: (_, _) =>
                           Divider(height: 1, color: context.ia.hairline),
@@ -321,9 +341,8 @@ class _LogPageState extends ConsumerState<LogPage> {
                         );
                       },
                     ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

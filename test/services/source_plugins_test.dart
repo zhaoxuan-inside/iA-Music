@@ -263,4 +263,66 @@ void main() {
     expect(errReply.pluginId, 'test.b');
     expect('${errReply.error}', contains('B 站请求失败'));
   });
+
+  test('运行时限流（429）自动熔断置为不可用，后续请求直接短路，resetHealth 恢复',
+      () async {
+    var searchCalls = 0;
+    final session = _MapSession();
+    session.handlers['search'] = (_) {
+      searchCalls++;
+      throw PluginInvokeException('HTTP 429 请求过于频繁');
+    };
+    var notified = 0;
+    final h = SourcePluginHandle(_MapRuntime(session), _plugin(),
+        onAvailabilityChanged: () => notified++);
+
+    await expectLater(
+      h.search('夜曲'),
+      throwsA(isA<PluginBlockedException>()
+          .having((e) => e.kind, 'kind', PluginBlockKind.rateLimited)
+          .having((e) => e.reasonLabel, 'reasonLabel', '访问频率受限')),
+    );
+    expect(searchCalls, 1);
+    expect(notified, 1);
+    expect(await h.checkHealth(), isFalse);
+    expect(h.blockReason, '访问频率受限');
+
+    // 熔断期内再次请求：直接短路，不再调用插件 search
+    await expectLater(
+        h.search('稻香'), throwsA(isA<PluginBlockedException>()));
+    expect(searchCalls, 1, reason: '熔断期不重复发请求');
+
+    // 手动重置恢复
+    h.resetHealth();
+    expect(notified, 2);
+    expect(h.blockReason, isNull);
+    expect(await h.checkHealth(), isTrue);
+  });
+
+  test('单曲 404 不触发插件熔断；412 校验失败触发熔断', () async {
+    final session = _MapSession();
+    session.handlers['resolve'] = (args) {
+      final url = args.first as String;
+      if (url.contains('missing')) {
+        throw PluginInvokeException('HTTP 404 资源不存在');
+      }
+      throw PluginInvokeException('HTTP 412 WBI 签名校验失败');
+    };
+    final h = SourcePluginHandle(_MapRuntime(session), _plugin());
+
+    // 404 仅失败单曲，不熔断插件
+    await expectLater(
+        h.resolve('https://x.test/missing'), throwsA(isA<PluginInvokeException>()));
+    expect(await h.checkHealth(), isTrue);
+    expect(h.blockReason, isNull);
+
+    // 412 校验失败：触发熔断
+    await expectLater(
+      h.resolve('https://x.test/blocked'),
+      throwsA(isA<PluginBlockedException>()
+          .having((e) => e.kind, 'kind', PluginBlockKind.verificationFailed)),
+    );
+    expect(await h.checkHealth(), isFalse);
+    expect(h.blockReason, '校验失败');
+  });
 }

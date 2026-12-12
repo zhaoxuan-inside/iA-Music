@@ -25,13 +25,13 @@ class SZh extends S {
   String get navSettings => '设置';
 
   @override
-  String get tabTracks => '曲目';
+  String get tabTracks => '歌曲';
 
   @override
   String get tabAlbums => '专辑';
 
   @override
-  String get tabArtists => '艺术家';
+  String get tabArtists => '歌手';
 
   @override
   String get sortTitle => '按标题';

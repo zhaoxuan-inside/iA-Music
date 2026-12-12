@@ -86,12 +86,12 @@ void main() {
     await pumpPage(tester);
     await tester.enterText(find.byType(TextField),
         'https://www.bilibili.com/video/BV-multi');
-    await tester.tap(find.text('提取'));
+    await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
 
-    expect(find.text('勾选要提取的分P'), findsOneWidget,
+    expect(find.text('勾选要下载的曲目'), findsOneWidget,
         reason: '多子曲目预览命中 → 弹勾选层');
-    await tester.tap(find.textContaining('提取所选'));
+    await tester.tap(find.textContaining('下载所选'));
     await tester.pumpAndSettle();
 
     final api = holder.api!;
@@ -109,7 +109,7 @@ void main() {
     await pumpPage(tester);
     await tester.enterText(find.byType(TextField),
         'https://www.bilibili.com/video/BV-multi?p=1');
-    await tester.tap(find.text('提取'));
+    await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
 
     // ?p=1 预选只 1 条 → 先节头全选回 3 条，再取消第 3P
@@ -117,14 +117,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('第3P 歌曲'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('提取所选'));
+    await tester.tap(find.textContaining('下载所选'));
     await tester.pumpAndSettle();
 
     final api = holder.api!;
     expect(api.enqueued.length, 2);
     expect(api.enqueued[0].$2, contains('#ia-track=1'));
     expect(api.enqueued[1].$2, contains('#ia-track=2'));
-    expect(find.text('勾选要提取的分P'), findsNothing, reason: '确认后弹层关闭');
+    expect(find.text('勾选要下载的曲目'), findsNothing, reason: '确认后弹层关闭');
     await pumpPastToast(tester);
   });
 
@@ -132,10 +132,10 @@ void main() {
     await pumpPage(tester);
     await tester.enterText(
         find.byType(TextField), 'https://www.bilibili.com/video/BV-single');
-    await tester.tap(find.text('提取'));
+    await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
 
-    expect(find.text('勾选要提取的分P'), findsNothing);
+    expect(find.text('勾选要下载的曲目'), findsNothing);
     final api = holder.api!;
     expect(api.enqueued.length, 1);
     expect(api.enqueued[0].$2, 'https://www.bilibili.com/video/BV-single');
@@ -148,7 +148,7 @@ void main() {
   testWidgets('不可识别链接：拒绝入队并提示', (tester) async {
     await pumpPage(tester);
     await tester.enterText(find.byType(TextField), 'https://unknown/x');
-    await tester.tap(find.text('提取'));
+    await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
 
     final api = holder.api!;

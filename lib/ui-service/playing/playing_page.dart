@@ -190,9 +190,16 @@ class _NowHeroState extends ConsumerState<_NowHero> {
             const Spacer(),
             TextButton(
               onPressed: () => openNowPlaying(context),
-              child: Text(
-                '打开播放页  ›',
-                style: TextStyle(fontSize: 13.5, color: context.ia.textMid),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '打开播放页',
+                    style: TextStyle(fontSize: 13.5, color: context.ia.textMid),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.chevron_right, size: 16, color: context.ia.textMid),
+                ],
               ),
             ),
           ],
@@ -348,10 +355,18 @@ class _RandomTile extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: IaSpacing.s),
-                    Text(
-                      '全曲库随机 · 一点就开 ▶',
-                      style: TextStyle(
-                          fontSize: 13.5, color: context.ia.onArtworkLow),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '全曲库随机 · 一点就开',
+                          style: TextStyle(
+                              fontSize: 13.5, color: context.ia.onArtworkLow),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.play_arrow,
+                            size: 15, color: context.ia.onArtworkLow),
+                      ],
                     ),
                   ],
                 ),
@@ -401,7 +416,7 @@ class _RecentStrip extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        a.album,
+                        a.album.isEmpty ? '未知专辑' : a.album,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -411,7 +426,7 @@ class _RecentStrip extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        a.artist,
+                        a.artist.isEmpty ? '未知歌手' : a.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style:
@@ -442,28 +457,34 @@ class _AlbumCover extends ConsumerWidget {
     // 封面走单行首曲查询；整张专辑队列在点按时一次性读取（不再常驻 watch）。
     final first =
         ref.watch(albumFirstTrackProvider(albumKey(album.album))).value;
-    if (first == null) {
-      if (size.isFinite) {
-        return SizedBox(
-          width: size,
-          height: size,
-          child: ColoredBox(color: context.ia.hairline),
-        );
-      }
-      return ColoredBox(color: context.ia.hairline);
-    }
-    return InkWell(
-      onTap: () async {
-        final tracks =
-            await ref.read(albumTracksProvider(albumKey(album.album)).future);
-        if (!context.mounted || tracks.isEmpty) {
-          return;
-        }
-        await ref
-            .read(playbackProvider.notifier)
-            .playTrack(tracks.first, queue: tracks);
-      },
-      child: CoverArt(track: first, size: size),
+    final art = first == null
+        ? ColoredBox(color: context.ia.hairline)
+        : CoverArt(track: first, size: size);
+    final box = SizedBox(
+      width: size.isFinite ? size : null,
+      height: size.isFinite ? size : null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          art,
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () async {
+                final tracks = await ref
+                    .read(albumTracksProvider(albumKey(album.album)).future);
+                if (!context.mounted || tracks.isEmpty) {
+                  return;
+                }
+                await ref
+                    .read(playbackProvider.notifier)
+                    .playTrack(tracks.first, queue: tracks);
+              },
+            ),
+          ),
+        ],
+      ),
     );
+    return box;
   }
 }

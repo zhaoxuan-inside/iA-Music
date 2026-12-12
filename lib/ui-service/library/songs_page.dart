@@ -71,7 +71,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     final edge = edgeInsets(context);
 
     final header = PageHeader(
-      kicker: '音乐仓库',
+      kicker: '',
       title: '曲库',
       subtitle: '${tracks.length} 首 · 按歌名字母排序',
       trailing: const SearchAction(),
@@ -83,12 +83,12 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         header: header,
         children: [
           const SizedBox(height: IaSpacing.xl),
-          const EmptyState(title: '曲库还是空的', subtitle: '先在「设置 · 存储」添加音乐目录并扫描'),
+          const EmptyState(title: '曲库还是空的', subtitle: '先在「设置 · 存储」添加音乐文件夹'),
           const SizedBox(height: IaSpacing.l),
           OutlinedButton(
             onPressed: () => openStorage(context),
             child: Text(
-              '去添加音乐目录',
+              '去添加音乐文件夹',
               style: TextStyle(fontSize: 14.5, color: context.ia.textHi),
             ),
           ),

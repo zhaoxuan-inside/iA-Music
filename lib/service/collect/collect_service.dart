@@ -82,6 +82,7 @@ class CollectRunner {
       // 不扫描）；阶段二整轮一次批扫 + 逐任务入库记账。原每首一扫——
       // 导入 100 首歌单 = 100 次全目录 walk+diff。
       final staged = <_StagedFile>[];
+      final blockedSources = <String>{};
       while (true) {
         final pending = await _tasks.pendingOrRunning();
         CollectTaskRow? next;
@@ -94,9 +95,19 @@ class CollectRunner {
         if (next == null) {
           break;
         }
+        if (blockedSources.contains(next.source)) {
+          await _tasks.setStatus(next.id, CollectStatusCol.paused);
+          continue;
+        }
         final (cont, taskFailed, file) = await _process(
-            next.id, next.source, next.url, next.title, next.artist,
-            next.lyricsPath, next.playlistId);
+            next.id,
+            next.source,
+            next.url,
+            next.title,
+            next.artist,
+            next.lyricsPath,
+            next.playlistId,
+            blockedSources);
         processed++;
         if (taskFailed) {
           failed++;
@@ -128,6 +139,7 @@ class CollectRunner {
     String artist,
     String? lyricsPath,
     int? playlistId,
+    Set<String> blockedSources,
   ) async {
     await _tasks.setStatus(id, CollectStatusCol.running);
     try {
@@ -167,6 +179,15 @@ class CollectRunner {
       // 运行中暂停/删除：转 paused（不重跑、不算失败、不上报），残留清理
       await cleanupTaskTmp(cacheDir, id);
       await _tasks.setStatus(id, CollectStatusCol.paused);
+      return (true, false, null);
+    } on PluginBlockedException catch (e) {
+      // 插件被对端限流/校验拦截/不可用：暂停本源任务，避免后续同源任务重复无意义失败
+      final firstHit = blockedSources.add(source);
+      await cleanupTaskTmp(cacheDir, id);
+      await _tasks.setStatus(id, CollectStatusCol.paused);
+      if (firstHit) {
+        onTaskSoftError?.call('暂停下载 · $source', e);
+      }
       return (true, false, null);
     } on Object catch (e, st) {
       // 失败原因必须可见：错误原文落任务行（UI 可读）+ 回调上抛（state 层

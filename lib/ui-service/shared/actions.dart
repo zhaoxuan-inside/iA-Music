@@ -110,7 +110,7 @@ Future<void> showTrackMenu(
   await showWpMenu(context, title: track.title, items: [
     ('插播：下一首播放', () => actions.playNext(track)),
     (
-      fav ? '取消喜欢 ♥' : '喜欢 ♥',
+      fav ? '取消喜欢' : '喜欢',
       () async {
         await actions.setFavorite(track.id, !fav);
         if (context.mounted) {
@@ -145,21 +145,21 @@ Future<void> showTrackMenu(
       },
     ),
     (
-      '声音相似电台 ♪',
+      '声音相似电台',
       () => startRadio(ref, context,
           strategyById(ref.read(listenStrategiesProvider), kListenStrategySimilar),
           ctx: ListenContext(seedTrackId: track.id),
           toastTitle: '声音相似电台',
-          toastMessage: '以「${track.title}」的声学画像取材'),
+          toastMessage: '以「${track.title}」的听感风格取材'),
     ),
     (
-      '歌词相似电台 ♪',
+      '歌词相似电台',
       () => startRadio(ref, context,
           strategyById(
               ref.read(listenStrategiesProvider), kListenStrategyLyrics),
           ctx: ListenContext(seedTrackId: track.id),
           toastTitle: '歌词相似电台',
-          toastMessage: '以「${track.title}」的歌词词域取材'),
+          toastMessage: '以「${track.title}」的歌词意境取材'),
     ),
     (
       '编辑歌曲信息…',
@@ -187,7 +187,7 @@ Future<void> _confirmDeleteTrack(
             fontSize: 20, fontWeight: IaType.light, color: context.ia.textHi),
       ),
       content: Text(
-        '将删除音频文件，并同步清除库内数据（歌单条目、播放记录、喜欢、歌词、封面、向量）。此操作不可恢复。',
+        '将删除本地音频文件，此操作无法恢复。',
         style: TextStyle(fontSize: 14.5, height: 1.5, color: context.ia.textMid),
       ),
       actions: [

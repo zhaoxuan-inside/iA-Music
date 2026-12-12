@@ -28,14 +28,13 @@ class MusicMenuPage extends ConsumerWidget {
 
     return HubPage(
       header: const PageHeader(
-        kicker: '分类浏览',
+        kicker: '',
         title: '音乐',
-        subtitle: '艺人 / 专辑 / 歌曲 / 歌单 · 搜索在下方',
         trailing: SearchAction(),
       ),
       children: [
         BigRow(
-          title: '艺人',
+          title: '歌手',
           subtitle: '${artists.length} 位',
           onTap: () => _openList(context, 'artists'),
         ),
@@ -74,7 +73,7 @@ class MusicMenuPage extends ConsumerWidget {
         const SizedBox(height: IaSpacing.xl),
         BigRow(
           title: '搜索',
-          subtitle: '拼音全拼 · 首字母',
+          subtitle: '按歌名 / 歌手 / 拼音搜索',
           onTap: () => Navigator.of(context).push(
               zuneRoute<void>(builder: (_) => const MusicSearchPage())),
         ),

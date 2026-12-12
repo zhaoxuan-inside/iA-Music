@@ -17,6 +17,7 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         registerFingerprintChannel(flutterEngine)
         EmbeddingEngine().register(flutterEngine.dartExecutor.binaryMessenger)
+        WhisperEngine().register(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     /** 指纹识别：MediaCodec 解码 → 落临时 PCM 文件（chromaprint FFI 在 Dart 侧消费）。 */

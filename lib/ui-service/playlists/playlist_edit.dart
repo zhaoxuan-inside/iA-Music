@@ -132,12 +132,16 @@ Future<void> pickPlaylistCover(
     final src = x.path;
     final dot = src.lastIndexOf('.');
     final ext = dot > 0 && dot >= src.length - 5 ? src.substring(dot + 1) : 'jpg';
+    final ts = DateTime.now().millisecondsSinceEpoch;
     final dest =
-        '${covers.path}${Platform.pathSeparator}pl_${pl.id}.$ext';
-    // 换封面清旧文件：同 id 不同扩展名时只留当前一张
+        '${covers.path}${Platform.pathSeparator}pl_${pl.id}_$ts.$ext';
+    // 换封面清旧文件：同 id 旧图全部清理，同时避免 FileImage 同路径缓存不刷新
     final old = await covers.list().toList();
     for (final f in old) {
-      if (f is File && f.path != dest && f.path.startsWith('${covers.path}${Platform.pathSeparator}pl_${pl.id}.')) {
+      if (f is File &&
+          f.path != dest &&
+          (f.path.startsWith('${covers.path}${Platform.pathSeparator}pl_${pl.id}.') ||
+              f.path.startsWith('${covers.path}${Platform.pathSeparator}pl_${pl.id}_'))) {
         try {
           await f.delete();
         } on Object {
@@ -155,5 +159,25 @@ Future<void> pickPlaylistCover(
       showWpToast(context,
           title: '歌单封面', message: '设置失败：$e', isError: true);
     }
+  }
+}
+
+/// 清除歌单自定义封面，恢复默认字块封面。
+Future<void> clearPlaylistCover(
+    BuildContext context, WidgetRef ref, Playlist pl) async {
+  final oldPath = pl.coverPath;
+  await ref.read(playlistRepoProvider).setPlaylistCover(pl.id, null);
+  if (oldPath != null && oldPath.isNotEmpty) {
+    try {
+      final f = File(oldPath);
+      if (await f.exists()) {
+        await f.delete();
+      }
+    } on Object {
+      // 忽略清理错误
+    }
+  }
+  if (context.mounted) {
+    showWpToast(context, title: '歌单封面', message: '已恢复「${pl.name}」默认封面');
   }
 }

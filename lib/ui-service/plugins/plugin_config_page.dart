@@ -86,7 +86,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
     }
     showWpToast(context,
         title: p.manifest.name,
-        message: st.loggedIn ? '登录成功 · 凭据已入插件沙箱' : '未保存登录态');
+        message: st.loggedIn ? '登录成功 · 凭据已仅保存在本地' : '未保存登录态');
   }
 
   /// 当前生效的搜索词前/后缀（用户配置优先，缺省内置默认）。
@@ -124,7 +124,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('发往该源的搜索关键词会拼上前/后缀；只影响出站词，不影响你输入与看到的结果。',
+            Text('搜索时会自动附带前后缀，不影响你输入和看到的结果。',
                 style: TextStyle(fontSize: 13, color: context.ia.textMid)),
             const SizedBox(height: IaSpacing.m),
             TextField(
@@ -138,7 +138,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
               controller: sCtrl,
               style: TextStyle(fontSize: 14, color: context.ia.textHi),
               decoration: const InputDecoration(
-                  hintText: '后缀（留空 = 不加；B站默认「分p」）', isDense: true),
+                  hintText: '后缀（留空 = 不加）', isDense: true),
             ),
           ],
         ),
@@ -181,7 +181,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
     }
     await showWpMenu(context, title: handle.name, items: [
       (
-        '站内搜索 · 提取',
+        '站内搜索',
         () => openPlatformSearch(context, handle.id, handle.name),
       ),
       (
@@ -236,7 +236,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
                 fontSize: 22,
                 fontWeight: IaType.light,
                 color: context.ia.textHi)),
-        content: Text('插件文件与登录凭据沙箱都会被删除。',
+        content: Text('本地插件文件与登录凭据都会被删除。',
             style: TextStyle(fontSize: 14.5, color: context.ia.textMid)),
         actions: [
           TextButton(
@@ -288,10 +288,8 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
     final account = auth?.account ?? '';
 
     final meta = <(String, String)>[
-      ('ID', p.manifest.id),
-      ('能力', p.manifest.capabilities.join(' / ')),
       if (p.manifest.author.isNotEmpty) ('作者', p.manifest.author),
-      ('装于', p.installedAt.toLocal().toString().split('.').first),
+      ('安装时间', p.installedAt.toLocal().toString().split('.').first),
     ];
 
     return Scaffold(
@@ -303,7 +301,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
             PageHeader(
               kicker: '插件',
               title: p.manifest.name,
-              subtitle: 'v${p.manifest.version} · API ${p.manifest.api}',
+              subtitle: 'v${p.manifest.version}',
             ),
             const SizedBox(height: IaSpacing.xl),
             // ── 清单信息 ──
@@ -332,7 +330,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
             // ── 音频源登录（source 插件专属；登录是插件能力，宿主只做入口）──
             if (isSource && p.enabled) ...[
               const SizedBox(height: IaSpacing.xl),
-              const SectionLabel('音频源'),
+              const SectionLabel('音乐来源'),
               const SizedBox(height: IaSpacing.s),
               Text(
                 loggedIn
@@ -342,24 +340,35 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
                     fontSize: 14,
                     color: loggedIn ? palette.accent : context.ia.textLow),
               ),
-              const SizedBox(height: IaSpacing.xs),
-              // 可用状态：站点健康（插件自检门同一缓存，不重复探测）
               Consumer(builder: (ctx, r, _) {
                 final ready =
                     r.watch(sourceReadinessProvider(p.manifest.id)).value;
-                if (ready == null) {
-                  return Text('站点可用性：检查中…',
-                      style: TextStyle(
-                          fontSize: 13, color: context.ia.textLow));
+                if (ready == null || ready.healthy) {
+                  return const SizedBox.shrink();
                 }
-                return Text(
-                    '站点可用性：${ready.statusLabel}'
-                    '${ready.error == null ? '' : '（${ready.error}）'}',
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: ready.healthy
-                            ? const Color(0xFF7CCB4E)
-                            : context.ia.error));
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: IaSpacing.xs),
+                      child: Text(
+                          '暂不可用${ready.error == null ? '' : '（${ready.error}）'}',
+                          style:
+                              TextStyle(fontSize: 13, color: context.ia.error)),
+                    ),
+                    _actionRow(
+                      '重试连接',
+                      onTap: () async {
+                        final handles =
+                            await r.read(sourceHandlesProvider.future);
+                        handles
+                            .where((x) => x.id == p.manifest.id)
+                            .firstOrNull
+                            ?.resetHealth();
+                      },
+                    ),
+                  ],
+                );
               }),
               const SizedBox(height: IaSpacing.s),
               _actionRow(
@@ -372,7 +381,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
               ),
               // 每源搜索词前/后缀（所有音频源都可配置；B站默认「分p」）
               _actionRow(
-                '搜索词前/后缀',
+                '搜索关键词设置',
                 onTap: st.busy ? null : () => unawaited(_searchAffix(p)),
               ),
             ],
@@ -408,7 +417,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
             ),
             // ── 卸载 ──
             const SizedBox(height: IaSpacing.xl),
-            const SectionLabel('危险区'),
+            const SectionLabel('卸载'),
             const SizedBox(height: IaSpacing.s),
             _actionRow(
               '卸载插件',

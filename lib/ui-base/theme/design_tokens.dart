@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 
 /// WP 经典色板（配置；首项为默认 accent：Zune 洋红）。
 const List<AccentOption> kWpPalette = [
-  AccentOption(name: 'Zune 洋红', value: Color(0xFFF1006E)),
+  AccentOption(name: '经典洋红', value: Color(0xFFF1006E)),
   AccentOption(name: '洋红', value: Color(0xFFD80073)),
   AccentOption(name: '经典蓝', value: Color(0xFF1BA1E2)),
   AccentOption(name: '青绿', value: Color(0xFF00ABA9)),
@@ -376,4 +376,8 @@ abstract final class IaMotion {
 
   /// 参与翻转的磁贴上限（常驻动画成本封顶，超出者恒为正面）。
   static const int tileFlipMaxItems = 12;
+
+  // ── 磁贴编辑态挤压/落位（全局统一手感） ──
+  static const Duration tileSqueeze = Duration(milliseconds: 260);
+  static const Curve tileSqueezeCurve = Curves.easeOutCubic;
 }

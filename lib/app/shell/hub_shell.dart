@@ -42,7 +42,7 @@ class _HubShellState extends ConsumerState<HubShell> {
 
   /// 背景巨字与 HubScreen 一一对应。
   static const _titles = [
-    '听法',
+    '发现',
     '音乐',
     '曲库',
     '常听',

@@ -119,4 +119,17 @@ class LyricsDao extends DatabaseAccessor<IaDatabase> with _$LyricsDaoMixin {
       entry.copyWith(trackId: Value(trackId)),
     );
   }
+
+  /// 实时监听已有有效歌词（sidecar/embedded/online/pasted）的 trackId 集合。
+  Stream<Set<int>> watchTrackIdsWithLyrics() =>
+      (selectOnly(lyricsMeta)
+            ..addColumns([lyricsMeta.trackId])
+            ..where(lyricsMeta.kind
+                .isIn(const ['sidecar', 'embedded', 'online', 'pasted'])))
+          .watch()
+          .map((rows) => {
+                for (final r in rows)
+                  if (r.read(lyricsMeta.trackId) != null)
+                    r.read(lyricsMeta.trackId)!,
+              });
 }

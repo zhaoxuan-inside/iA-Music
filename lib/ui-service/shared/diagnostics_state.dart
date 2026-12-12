@@ -156,12 +156,14 @@ class TraceLogController extends Notifier<TraceLogState> {
   static const _listKey = 'diag.trace.log';
   static const _cap = 200;
 
+  Future<void> _serial = Future<void>.value();
+
   @override
   TraceLogState build() {
     // keepAlive：同 DiagnosticsController——后台记录场景下 auto-dispose
     // 会让日志入册中途炸掉（记录静默丢失）。
     ref.keepAlive();
-    _load();
+    _serial = _load();
     return const TraceLogState();
   }
 
@@ -197,28 +199,32 @@ class TraceLogController extends Notifier<TraceLogState> {
 
   /// 记录一条（错误/插件沙箱日志）。归口唯一入口——诊断漏斗与插件
   /// 日志都从这里落册；开启持久化开关时同步落单个 100MB 循环文件。
-  Future<void> record(String source, Object error, [StackTrace? st]) async {
-    final detail = st == null
-        ? '$error'
-        : '$error\n${st.toString().split('\n').take(6).join('\n')}';
-    final now = DateTime.now();
-    final entries = [
-      ...state.entries,
-      DiagEntry(at: now, source: source, detail: detail),
-    ];
-    if (entries.length > _cap) {
-      entries.removeRange(0, entries.length - _cap);
-    }
-    state = state.copyWith(entries: entries);
-    await _persist(entries);
-    // 日志文件（单个 100MB 循环）：仅在持久化开关打开时写入
-    if (ref.read(logPersistProvider)) {
-      unawaited(ref
-          .read(logFileWriterProvider.future)
-          .then((w) =>
-              w.writeLine('── ${formatLogTime(now)} · $source\n$detail\n'))
-          .catchError((Object _) {}));
-    }
+  Future<void> record(String source, Object error, [StackTrace? st]) {
+    final run = _serial.then((_) async {
+      final detail = st == null
+          ? '$error'
+          : '$error\n${st.toString().split('\n').take(6).join('\n')}';
+      final now = DateTime.now();
+      final entries = [
+        ...state.entries,
+        DiagEntry(at: now, source: source, detail: detail),
+      ];
+      if (entries.length > _cap) {
+        entries.removeRange(0, entries.length - _cap);
+      }
+      state = state.copyWith(entries: entries);
+      await _persist(entries);
+      // 日志文件（单个 100MB 循环）：仅在持久化开关打开时写入
+      if (ref.read(logPersistProvider)) {
+        unawaited(ref
+            .read(logFileWriterProvider.future)
+            .then((w) =>
+                w.writeLine('── ${formatLogTime(now)} · $source\n$detail\n'))
+            .catchError((Object _) {}));
+      }
+    });
+    _serial = run.catchError((Object _) {});
+    return run;
   }
 
   /// 按时间倒序格式化日志文本（一键复制 / 一键导出共用）。

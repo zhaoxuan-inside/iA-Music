@@ -11,10 +11,10 @@ import '../theme/design_tokens.dart';
 
 /// 四段颜色口径（环与图例共用，保证同源）。
 List<(Color, String)> scanSegments(Color accent, IaPalette ia) => [
-      (accent, '新入库'),
+      (accent, '新增'),
       (accent.withValues(alpha: 0.55), '更新'),
-      (ia.textMid, '缺失'),
-      (ia.textHi.withValues(alpha: 0.8), '复活'),
+      (ia.textMid, '找不到'),
+      (ia.textHi.withValues(alpha: 0.8), '已恢复'),
     ];
 
 class ScanRing extends StatelessWidget {

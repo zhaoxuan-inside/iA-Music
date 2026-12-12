@@ -59,14 +59,6 @@ List<TilePlacement> packTiles(List<TileShape> shapes, int columns,
     }
   }
 
-  void unoccupy(int row, int col, int w, int h) {
-    for (var r = row; r < row + h; r++) {
-      for (var c = col; c < col + w; c++) {
-        occupied[r]?.remove(c);
-      }
-    }
-  }
-
   final placed = <String, TilePlacement>{};
   TilePlacement place(TileShape s, int x, int y) {
     occupy(y, x, s.w, s.h);
@@ -108,22 +100,37 @@ List<TilePlacement> packTiles(List<TileShape> shapes, int columns,
     }
   }
 
-  // 重力上浮紧致：从上到下让每个非拖拽磁贴尽可能向上浮动，消除空行与悬空空洞
-  final byPos = placed.values.toList()
-    ..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
-  for (final p in byPos) {
+  // 重力上浮（只消悬空、不改用户排序）：按用户规格顺序推进，每个磁贴
+  // 最多上浮到「排在它前面的磁贴所在最大行号 minY」——既消除悬空与空行，
+  // 又绝不让后面的磁贴跳到前面磁贴的上方。
+  void unoccupy(int row, int col, int w, int h) {
+    for (var r = row; r < row + h; r++) {
+      for (var c = col; c < col + w; c++) {
+        occupied[r]?.remove(c);
+      }
+    }
+  }
+
+  final byOrder = placed.values.toList()
+    ..sort((a, b) => a.index.compareTo(b.index));
+  var minY = 0;
+  for (final p in byOrder) {
     if (p.tileId == priorityTileId) {
+      if (p.y > minY) minY = p.y;
       continue;
     }
     unoccupy(p.y, p.x, p.w, p.h);
     var ny = p.y;
-    while (ny > 0 && fits(ny - 1, p.x, p.w, p.h)) {
+    while (ny > minY && fits(ny - 1, p.x, p.w, p.h)) {
       ny--;
     }
     occupy(ny, p.x, p.w, p.h);
     if (ny != p.y) {
       placed[p.tileId] =
           TilePlacement(p.index, p.tileId, p.x, ny, p.w, p.h);
+    }
+    if (ny > minY) {
+      minY = ny;
     }
   }
 

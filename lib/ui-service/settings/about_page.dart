@@ -30,9 +30,8 @@ class AboutSubPage extends ConsumerWidget {
       backgroundColor: context.ia.canvas,
       body: HubPage(
         header: const PageHeader(
-          kicker: '应用',
+          kicker: '设置',
           title: '关于',
-          subtitle: '语言 · 版本 · 日志',
         ),
         children: [
           Text(kAppName,
@@ -96,7 +95,6 @@ class AboutSubPage extends ConsumerWidget {
               value: pkg == null
                   ? '…'
                   : 'v${pkg.version} (${pkg.buildNumber})'),
-          _InfoRow(label: '平台', value: kAppPlatform),
           const SizedBox(height: IaSpacing.xl),
           // ── 诊断日志（全 App 唯一出口）：日志开关 + 条数 + 复制/清除 ──
           const _LogBlock(),
@@ -122,7 +120,7 @@ class AboutSubPage extends ConsumerWidget {
         (LocaleMode.en, 'English'),
       ])
         (
-          mode == cur ? '✓ $name' : name,
+          mode == cur ? '$name（当前）' : name,
           () => ref.read(settingsProvider.notifier).setLocale(mode),
         ),
     ]);
@@ -195,7 +193,7 @@ class _LogBlock extends ConsumerWidget {
                   const SizedBox(height: IaSpacing.xs),
                   Text(
                     '${trace.entries.length} 条记录 · '
-                    '${persist ? '单文件 100MB 循环落盘' : '仅内存记录'}',
+                    '${persist ? '已开启本地记录' : '仅本次会话'}',
                     style: TextStyle(
                         fontSize: 12,
                         color: trace.entries.isEmpty

@@ -134,7 +134,7 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
                           letterSpacing: IaType.titleTracking,
                           color: context.ia.textHi),
                       decoration: InputDecoration(
-                        hintText: '歌曲 / 艺人 / 专辑 / 歌单',
+                        hintText: '歌曲 / 歌手 / 专辑 / 歌单',
                         hintStyle: TextStyle(
                             fontSize: 26,
                             fontWeight: IaType.light,
@@ -179,7 +179,7 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
                         builder: (_) => const LinkExtractPage())),
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 6),
-                      child: Text('从链接提取 ›',
+                      child: Text('从链接导入',
                           style:
                               TextStyle(fontSize: 12.5, color: context.ia.textLow)),
                     ),
@@ -200,10 +200,10 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
                       padding: EdgeInsets.fromLTRB(edge.left, 0, edge.right, 140),
                       children: [
                         if (_online) ..._onlineSection(),
-                        const SectionHead(label: '本地曲库', meta: '即时'),
+                        const SectionHead(label: '本地曲库'),
                         const SizedBox(height: IaSpacing.xs),
                         if (hitArtists.isNotEmpty) ...[
-                          const SectionLabel('艺人'),
+                          const SectionLabel('歌手'),
                           for (final a in hitArtists)
                             _TextRow(
                               text: a.artist,
@@ -275,7 +275,7 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
       const SizedBox(height: IaSpacing.xs),
       SectionHead(
         label: '在线来源',
-        meta: _onlineLoading ? '搜索中…' : '已登录的音频源插件',
+        meta: _onlineLoading ? '搜索中…' : null,
         trailing: IconButton(
           visualDensity: VisualDensity.compact,
           icon: Icon(Icons.refresh, size: 17, color: context.ia.textLow),
@@ -294,7 +294,7 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
         TextButton(
           onPressed: () => Navigator.of(context).push(
               zuneRoute<void>(builder: (_) => const PluginsPage())),
-          child: Text('去「插件」管理音频源',
+          child: Text('去「插件」管理来源',
               style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
         ),
       ],
@@ -381,8 +381,8 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
       setState(() {
         _onlineResults = const [];
         _onlineError = handles.isEmpty
-            ? '还没有登录在线来源。可以在「设置 · 收集」登录已安装的音频源插件。'
-            : '在线来源全部不可用或未登录——到「设置 · 收集」检查站点健康与登录态。';
+            ? '还没有可用的在线来源，请先在「设置 · 插件」中添加并登录。'
+            : '在线来源暂不可用或未登录，请到「设置 · 插件」检查。';
         _onlineLoading = false;
       });
       return;
@@ -440,7 +440,7 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
     await api.enqueue(r.pluginId, r.url, title: r.title, artist: r.artist);
     unawaited(api.drive());
     if (mounted) {
-      showWpToast(context, title: '在线来源', message: '已加入提取队列：${r.title}');
+      showWpToast(context, title: '在线来源', message: '已加入下载队列：${r.title}');
     }
   }
 }

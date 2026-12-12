@@ -48,7 +48,7 @@ class ListenStrategy {
     this.toastMessage,
     this.shuffle = true,
     this.requiresSeed = false,
-    this.emptyHint = '曲库为空——先去收集音乐',
+    this.emptyHint = '曲库还是空的，先去添加音乐',
   });
 
   final String id;
@@ -87,35 +87,35 @@ final listenStrategiesProvider = Provider<List<ListenStrategy>>((ref) {
     ListenStrategy(
       id: 'favorites',
       label: '喜欢电台',
-      subtitle: '从红心歌出发随机',
+      subtitle: '从喜欢的歌里随机播放',
       fetch: (ctx) => lib.favorites(),
     ),
     ListenStrategy(
       id: 'top',
       label: '常听电台',
-      subtitle: '播放次数 Top12 单曲',
+      subtitle: '你最常听的歌',
       fetch: (ctx) => lib.top(),
     ),
     ListenStrategy(
       id: 'recent-added',
       label: '最近添加',
-      subtitle: '新入库先听',
+      subtitle: '刚添加的歌先听',
       toastMessage: '最近添加电台',
       fetch: (ctx) => lib.recent(),
     ),
     ListenStrategy(
       id: 'history',
       label: '历史回放',
-      subtitle: '去重后的播放序列，不打乱',
+      subtitle: '按最近听过的顺序连续播放',
       shuffle: false,
       fetch: (ctx) => lib.history(),
     ),
     ListenStrategy(
       id: kListenStrategySimilar,
       label: '声音相似电台',
-      subtitle: '以种子曲的声学近邻随机开播',
+      subtitle: '播放听感相近的歌',
       requiresSeed: true,
-      emptyHint: '暂无声学向量——先在「歌曲处理」跑一轮补全',
+      emptyHint: '暂无听感分析数据，请先在「歌曲处理」中完成分析',
       // 种子缺失属编程错误而非运行态——返回空表走空库引导，不炸 UI
       fetch: (ctx) async =>
           ctx.seedTrackId == null ? [] : lib.similarTo(ctx.seedTrackId!),
@@ -123,9 +123,9 @@ final listenStrategiesProvider = Provider<List<ListenStrategy>>((ref) {
     ListenStrategy(
       id: kListenStrategyLyrics,
       label: '歌词相似电台',
-      subtitle: '以种子曲的歌词词域近邻随机开播',
+      subtitle: '播放歌词意境相近的歌',
       requiresSeed: true,
-      emptyHint: '暂无歌词向量——先在「歌曲处理」补全歌词与向量',
+      emptyHint: '暂无歌词分析数据，请先在「歌曲处理」中完成歌词与分析',
       fetch: (ctx) async =>
           ctx.seedTrackId == null ? [] : lib.lyricsSimilarTo(ctx.seedTrackId!),
     ),

@@ -98,21 +98,18 @@ void main() {
       expect(tile(label), findsOneWidget, reason: '$label 磁贴在位');
     }
 
-    // 2 列不变式排布（unit=(800-8)/2=396）：提取 2×1 @r0 整行；
-    // 歌名/歌词 @r1 两小一行；封面/歌手 @r2；歌词表征 @r3c0（r3c1 为
-    // 2×2 放不下的空位）；歌曲表征 2×2 @r4 换行。
+    // 2 列不变式排布：添加 1×1 @r0c0；歌名 1×1 回填 @r0c1；提取 2×1 @r1；
+    // 歌词/封面 @r2；歌手/歌词表征 @r3；歌曲表征 2×2 @r4 换行。
     double topOf(String label) => tester.getTopLeft(tile(label)).dy;
     double leftOf(String label) => tester.getTopLeft(tile(label)).dx;
+    expect(topOf('add'), topOf('歌名'), reason: '添加磁贴在首位 @r0c0，歌名回填 @r0c1');
+    expect(leftOf('歌名'), greaterThan(leftOf('add')));
     final topExtract = topOf('提取');
-    final row1 = topOf('歌名');
-    expect(row1, greaterThan(topExtract), reason: '提取长方形独占一行');
-    expect(topOf('歌词'), row1, reason: '两小磁贴并排占满一行（2小=1长面积）');
-    expect(leftOf('歌词'), greaterThan(leftOf('歌名')), reason: '两小左右并排');
+    expect(topExtract, greaterThan(topOf('add')), reason: '提取 2×1 在下一行');
     await tester.pump(const Duration(milliseconds: 1200)); // FeatherIn 全落定
-    final row3 = topOf('歌词表征');
-    expect(row3, greaterThan(row1), reason: '排满换行');
-    expect(topOf('歌曲表征'), greaterThan(row3),
-        reason: '2×2 在 r3c1 放不下 → 换行到 r4（行优先占格不跳格）');
+    expect(topOf('歌词'), greaterThan(topExtract));
+    expect(topOf('歌曲表征'), greaterThan(topOf('歌词表征')),
+        reason: '2×2 换行（行优先占格不跳格）');
 
     // 宽度口径：提取 2×1 = 歌词 1×1 的两倍 + 间距
     final wWide = tester.getSize(tile('提取')).width;
@@ -161,11 +158,13 @@ void main() {
     await pumpPage(tester);
 
     // 封面面即身份面：点任务名磁贴本身进入详情
+    await tester.ensureVisible(tile('提取'));
+    await tester.pumpAndSettle();
     await tester.tap(tile('提取'));
     // 配置页无磁贴翻转，pumpAndSettle 安全（与列表测试的定时 pump 区分）
     await tester.pumpAndSettle();
 
-    expect(find.text('提取详情'), findsOneWidget);
+    expect(find.text('下载详情'), findsOneWidget);
     expect(find.text('完成歌'), findsOneWidget);
   });
 

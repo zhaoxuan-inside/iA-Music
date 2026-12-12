@@ -12,13 +12,12 @@ import '../collect/collect_state.dart';
 import 'plugin_state.dart';
 import '../../ui-base/widgets/tile/live_tile.dart';
 import '../shared/tile_wall_connected.dart';
-import '../../ui-base/layout/sub_header.dart';
 import '../../ui-base/ui_kit.dart';
 import 'plugin_config_page.dart';
 import 'plugin_covers.dart';
 
 /// 插件子页：磁贴墙（已装插件 + 添加磁贴）+ 市场列表。
-/// 磁贴点击进配置页；添加磁贴收口扫描导入 / URL 安装 / 市场索引。
+/// 磁贴点击进配置页；添加磁贴收口扫描导入 / 链接安装 / 市场源。
 class PluginsPage extends ConsumerStatefulWidget {
   const PluginsPage({super.key});
 
@@ -64,19 +63,10 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                 Positioned(
                   left: IaSpacing.m,
                   bottom: IaSpacing.m,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('添加插件',
-                          style: TextStyle(
-                              fontSize: side > 120 ? 14 : 12,
-                              color: onColor)),
-                      if (side > 120)
-                        Text('扫描 · URL · 市场',
-                            style: TextStyle(
-                                fontSize: 11, color: context.ia.textLow)),
-                    ],
-                  ),
+                  child: Text('添加插件',
+                      style: TextStyle(
+                          fontSize: side > 120 ? 14 : 12,
+                          color: onColor)),
                 ),
               ],
             ),
@@ -101,23 +91,19 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                 builder: (_) => PluginConfigPage(pluginId: p.manifest.id))),
             // ×=卸载插件（沙箱文件与 KV 一并清；已装数据面随之消失）
             onDelete: () => _confirmUninstall(p.manifest.id, p.manifest.name),
-            // 封面面：**1.0.5 纯饱和色 + 语义字符 logo**（简洁反映插件内核含义）：
-            // 已知源取品牌纯色，未知源按 id 哈希取 WP 色板。
             covers: [
-              (ctx, side, onColor) => TileCoverFace(
-                    title: p.manifest.name,
-                    color: pluginCoverBaseColor(
+              (ctx, side, onColor) => _PluginCoverFace(
+                    plugin: p,
+                    glyph: _pluginGlyph(
+                        p.manifest.id, p.manifest.activeCapabilities),
+                    baseColor: pluginCoverBaseColor(
                         p.manifest.id,
                         kWpPalette[
                                 p.manifest.id.hashCode.abs() % kWpPalette.length]
                             .value),
-                    kicker: 'PLUGIN',
-                    logo: _pluginSymbol(
-                        p.manifest.id, p.manifest.activeCapabilities),
                   ),
             ],
-            // 小档数据面：名称 + 版本 + 状态行（side 自适应——4 列单元
-            // 较小，紧凑排；宽单元用大字版）。
+            // 小档数据面：名称 + 版本 + 状态行（side 自适应）。
             name: (ctx, side, onColor) {
               final big = side > 120;
               return Container(
@@ -167,11 +153,12 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                           style: TextStyle(
                               fontSize: 11.5,
                               color: context.ia.error.withValues(alpha: 0.8))),
-                    ],                  ],
+                    ],
+                  ],
                 ),
               );
             },
-            // 宽/竖/大档：完整信息面（能力 + 启停 + 可用状态 + 备注）。
+            // 宽/竖/大档：完整信息面。
             infoWide: (ctx, side, onColor) =>
                 _PluginInfoFace(p: p, side: side, onColor: onColor),
             infoTall: (ctx, side, onColor) =>
@@ -195,7 +182,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                 fontSize: 19,
                 fontWeight: IaType.light,
                 color: context.ia.textHi)),
-        content: Text('插件沙箱文件与登录凭据一并清除；提取过的歌曲不受影响。',
+        content: Text('本地插件文件与登录凭据将一并清除；已入库的歌曲不受影响。',
             style: TextStyle(
                 fontSize: 14.5, height: 1.5, color: context.ia.textMid)),
         actions: [
@@ -221,10 +208,9 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     }
   }
 
-  IaPalette pOf(BuildContext ctx) =>
-      Theme.of(ctx).extension<IaPalette>()!;
+  IaPalette pOf(BuildContext ctx) => Theme.of(ctx).extension<IaPalette>()!;
 
-  /// 「添加插件」磁贴信息面：引导文案 + 导入方式 + 已安装数。
+  /// 「添加插件」磁贴信息面。
   Widget _addInfoFace(
     BuildContext ctx, {
     required PluginsState st,
@@ -241,14 +227,14 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ADD PLUGIN',
+          Text('添加',
               style: TextStyle(
                   fontSize: 10,
                   fontWeight: IaType.semibold,
                   letterSpacing: 1.8,
                   color: pOf(ctx).accent)),
           SizedBox(height: big ? IaSpacing.s : IaSpacing.xs),
-          Text('添加您喜欢的插件',
+          Text('添加插件',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -256,14 +242,6 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                   height: 1.25,
                   fontWeight: IaType.light,
                   color: onColor)),
-          const SizedBox(height: IaSpacing.xs),
-          Text('支持本地扫描、URL 安装与市场订阅',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: big ? 11.5 : 10,
-                  height: 1.35,
-                  color: context.ia.textLow)),
           if (big) ...[
             const SizedBox(height: IaSpacing.s),
             Text('已安装 ${st.installed.length} 个插件',
@@ -276,59 +254,56 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     );
   }
 
-  /// 插件语义字符 logo：简洁反映源/插件内核含义。
-  String _pluginSymbol(String id, List<String> caps) {
+  /// 插件扁平矢量图标：简洁反映源/插件内核含义，避免系统彩色 emoji。
+  IconData _pluginGlyph(String id, List<String> caps) {
     final g = id.toLowerCase();
-    if (g.contains('bilibili')) {
-      return '▶';
-    }
-    if (g.contains('youtube')) {
-      return '▷';
+    if (g.contains('bilibili') || g.contains('youtube')) {
+      return Icons.smart_display_outlined;
     }
     if (g.contains('jamendo')) {
-      return '♫';
+      return Icons.music_note_outlined;
     }
     if (g.contains('audius')) {
-      return '◈';
+      return Icons.headphones_outlined;
     }
     if (g.contains('archive')) {
-      return '▤';
+      return Icons.inventory_2_outlined;
     }
     if (g.contains('librivox')) {
-      return '§';
+      return Icons.auto_stories_outlined;
     }
     if (g.contains('podcast')) {
-      return '◉';
+      return Icons.podcasts_outlined;
     }
     if (g.contains('subsonic')) {
-      return '⊞';
+      return Icons.library_music_outlined;
     }
     if (g.contains('demo')) {
-      return '◇';
+      return Icons.science_outlined;
     }
-    return g.contains('source') || caps.contains('source') ? '♫' : '❖';
+    return g.contains('source') || caps.contains('source')
+        ? Icons.music_note_outlined
+        : Icons.extension_outlined;
   }
 
-  /// 添加磁贴菜单：扫描导入 / 从 URL 安装 / 市场索引。
   void _addActions(PluginsState st) {
     showWpMenu(context, title: '添加插件', items: [
       (
         '扫描导入',
         () => ref.read(pluginsProvider.notifier).importLocal(),
       ),
-      ('从 URL 安装…', _installFromUrlDialog),
-      ('市场索引…', _marketDialog),
+      ('从链接安装…', _installFromUrlDialog),
+      ('插件市场源…', _marketDialog),
     ]);
   }
 
-  /// 从单个 .plugin.js 的 URL 安装。
   void _installFromUrlDialog() {
     final ctrl = TextEditingController();
     showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         backgroundColor: context.ia.canvas,
-        title: const Text('从 URL 安装插件', style: TextStyle(fontSize: 16.5)),
+        title: const Text('从链接安装插件', style: TextStyle(fontSize: 16.5)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -355,9 +330,9 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     );
   }
 
-  /// 市场索引 URL 配置 + 刷新（URL 记住为默认市场）。
   Future<void> _marketDialog() async {
-    final ctrl = TextEditingController(text: await ref.read(marketUrlProvider.future));
+    final ctrl = TextEditingController(
+        text: await ref.read(marketUrlProvider.future));
     if (!mounted) {
       return;
     }
@@ -365,13 +340,12 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
       context: context,
       builder: (dialogCtx) => AlertDialog(
         backgroundColor: context.ia.canvas,
-        title: const Text('市场索引 URL', style: TextStyle(fontSize: 16.5)),
+        title: const Text('插件市场地址', style: TextStyle(fontSize: 16.5)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           style: TextStyle(fontSize: 14, color: context.ia.textHi),
-          decoration: const InputDecoration(
-              hintText: '市场索引 JSON 的 URL（可自建仓库）'),
+          decoration: const InputDecoration(hintText: '输入插件市场链接'),
         ),
         actions: [
           TextButton(
@@ -393,94 +367,194 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
   @override
   Widget build(BuildContext context) {
     final st = ref.watch(pluginsProvider);
-    final edge = edgeInsets(context);
 
     return Scaffold(
       backgroundColor: context.ia.canvas,
-      body: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
-          children: [
-            const SubHeader(title: '插件'),
+      body: HubPage(
+        header: const PageHeader(
+          kicker: '设置',
+          title: '插件',
+        ),
+        children: [
+          if (st.message.isNotEmpty) ...[
+            Text(st.message,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    color: Theme.of(context)
+                        .extension<IaPalette>()!
+                        .accent)),
+            const SizedBox(height: IaSpacing.s),
+          ],
+          // ── 已安装磁贴墙 ──
+          const SectionLabel('已安装'),
+          const SizedBox(height: IaSpacing.m),
+          _tileWall(context, st),
+          if (st.installed.isEmpty) ...[
+            const SizedBox(height: IaSpacing.s),
+            Text('还没有插件——点上方「添加插件」添加',
+                style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
+          ],
+          // ── 插件市场（刷新出条目才出现）──
+          if (st.market.isNotEmpty) ...[
             const SizedBox(height: IaSpacing.xl),
-            if (st.message.isNotEmpty) ...[
-              Text(st.message,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      color: Theme.of(context)
-                          .extension<IaPalette>()!
-                          .accent)),
-              const SizedBox(height: IaSpacing.s),
-            ],
-            // ── 已安装磁贴墙 ──
-            const SectionLabel('已安装'),
-            const SizedBox(height: IaSpacing.m),
-            _tileWall(context, st),
-            if (st.installed.isEmpty) ...[
-              const SizedBox(height: IaSpacing.s),
-              Text('还没有插件——点上方「+」磁贴添加',
-                  style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
-            ],
-            // ── 插件市场（刷新出条目才出现）──
-            if (st.market.isNotEmpty) ...[
-              const SizedBox(height: IaSpacing.xl),
-              SectionHead(
-                  label: '插件市场',
-                  meta: st.marketName.isEmpty
-                      ? '${st.market.length} 项'
-                      : '${st.marketName} · ${st.market.length} 项'),
-              const SizedBox(height: IaSpacing.s),
-              for (final e in st.market)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: IaSpacing.s),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 名称与版本分行显示
-                            Text(e.name,
+            SectionHead(
+                label: '插件市场',
+                meta: st.marketName.isEmpty
+                    ? '${st.market.length} 项'
+                    : '${st.marketName} · ${st.market.length} 项'),
+            const SizedBox(height: IaSpacing.s),
+            for (final e in st.market)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: IaSpacing.s),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: IaType.list,
+                                  color: context.ia.textHi)),
+                          Text('v${e.version}',
+                              style: TextStyle(
+                                  fontSize: 12.5, color: context.ia.textLow)),
+                          if (e.notes.isNotEmpty)
+                            Text(e.notes,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                    fontSize: IaType.list,
-                                    color: context.ia.textHi)),
-                            Text('v${e.version}',
-                                style: TextStyle(
-                                    fontSize: 12.5, color: context.ia.textLow)),
-                            if (e.notes.isNotEmpty)
-                              Text(e.notes,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: context.ia.textLow)),
-                          ],
-                        ),
+                                    fontSize: 12.5,
+                                    color: context.ia.textLow)),
+                        ],
                       ),
-                      TextButton(
-                        onPressed: st.busy
-                            ? null
-                            : () => ref
-                                .read(pluginsProvider.notifier)
-                                .installFromMarket(e),
-                        child: const Text('安装',
-                            style: TextStyle(fontSize: 14)),
-                      ),
-                    ],
-                  ),
+                    ),
+                    TextButton(
+                      onPressed: st.busy
+                          ? null
+                          : () => ref
+                              .read(pluginsProvider.notifier)
+                              .installFromMarket(e),
+                      child: const Text('安装',
+                          style: TextStyle(fontSize: 14)),
+                    ),
+                  ],
                 ),
-            ],
+              ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// 插件信息面（长/大档数据绑定）：能力 + 启停 + 可用状态（音频源自检
-/// 同一缓存）+ 备注；大档字号整体升一级。
+/// WP / Metro 风格插件封面面：纯平饱和色 + 居中矢量图标 + 底部名称/版本 + 顶部状态条。
+/// 响应 [TileCustomColorScope] 自定义底色，保持与整套应用一致的直角扁平几何美学。
+class _PluginCoverFace extends ConsumerWidget {
+  const _PluginCoverFace({
+    required this.plugin,
+    required this.glyph,
+    required this.baseColor,
+  });
+
+  final InstalledPlugin plugin;
+  final IconData glyph;
+  final Color baseColor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final custom = TileCustomColorScope.maybeOf(context);
+    final bg = custom ?? tileFaceColor(baseColor);
+    final on = tileFaceOnColor(bg);
+    final isSource = plugin.manifest.activeCapabilities.contains('source');
+    final ready = (plugin.enabled && isSource)
+        ? ref.watch(sourceReadinessProvider(plugin.manifest.id)).value
+        : null;
+    final blocked = ready != null && !ready.healthy;
+
+    return LayoutBuilder(builder: (context, box) {
+      final minSide =
+          box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
+      final compact = minSide < 110;
+      final iconSize = compact ? 26.0 : 38.0;
+
+      return Container(
+        color: bg,
+        padding: EdgeInsets.all(compact ? 8 : 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 顶部：类型标签 + 禁用标记
+            Row(
+              children: [
+                Text(
+                  isSource ? '音乐源' : '工具',
+                  style: TextStyle(
+                    fontSize: compact ? 9.5 : 11,
+                    fontWeight: IaType.semibold,
+                    letterSpacing: 1.0,
+                    color: on.withValues(alpha: 0.68),
+                  ),
+                ),
+                const Spacer(),
+                if (!plugin.enabled || blocked)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    color: Colors.black.withValues(alpha: 0.25),
+                    child: Text(
+                      !plugin.enabled ? '已禁用' : '不可用',
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        color: on.withValues(alpha: 0.9),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            // 中部：居中扁平矢量图标（无多余水印与立体阴影）
+            Expanded(
+              child: Center(
+                child: Icon(
+                  glyph,
+                  size: iconSize,
+                  color: plugin.enabled ? on : on.withValues(alpha: 0.45),
+                ),
+              ),
+            ),
+            // 底部：插件名称 + 版本号
+            Text(
+              plugin.manifest.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: compact ? 12.5 : 17,
+                height: 1.15,
+                fontWeight: IaType.light,
+                color: plugin.enabled ? on : on.withValues(alpha: 0.6),
+              ),
+            ),
+            if (!compact) ...[
+              const SizedBox(height: 2),
+              Text(
+                'v${plugin.manifest.version}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: on.withValues(alpha: 0.62),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// 插件信息面（长/大档数据绑定）。
 class _PluginInfoFace extends ConsumerWidget {
   const _PluginInfoFace({
     required this.p,
@@ -506,7 +580,7 @@ class _PluginInfoFace extends ConsumerWidget {
       status = '已禁用';
       statusColor = context.ia.error.withValues(alpha: 0.8);
     } else if (!isSource) {
-      status = '工具 · 无站点';
+      status = '本地工具';
       statusColor = onColor.withValues(alpha: 0.55);
     } else if (ready == null) {
       status = '检查中…';
@@ -537,7 +611,7 @@ class _PluginInfoFace extends ConsumerWidget {
                   color: onColor,
                   fontFeatures: const [FontFeature.tabularFigures()])),
           const SizedBox(height: IaSpacing.s),
-          Text('${isSource ? '音频源' : '工具'} · $status',
+          Text('${isSource ? '音乐源' : '工具'} · $status',
               style: TextStyle(fontSize: large ? 13 : 11.5, color: statusColor)),
           if (p.manifest.notes.isNotEmpty && (large || tall)) ...[
             const SizedBox(height: IaSpacing.xs),

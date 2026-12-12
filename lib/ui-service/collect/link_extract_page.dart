@@ -34,7 +34,7 @@ class LinkExtractPage extends ConsumerWidget {
         child: ListView(
           padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.l, edge.right, 40),
           children: const [
-            SubHeader(title: '从链接提取'),
+            SubHeader(title: '从链接导入'),
             SizedBox(height: IaSpacing.xl),
             _LinkExtractForm(),
           ],
@@ -71,7 +71,7 @@ class _LinkExtractFormState extends ConsumerState<_LinkExtractForm> {
             maxLines: 3,
             style: TextStyle(fontSize: 14.5, color: context.ia.textHi),
             decoration: const InputDecoration(
-              hintText: '粘贴任意音频源插件支持的链接…（多行批量）',
+              hintText: '粘贴歌曲或视频链接…（支持多行）',
               border: InputBorder.none,
               isDense: true,
             ),
@@ -82,7 +82,7 @@ class _LinkExtractFormState extends ConsumerState<_LinkExtractForm> {
           width: double.infinity,
           child: FilledButton(
             onPressed: _submitting ? null : _submit,
-            child: Text(_submitting ? '解析中…' : '提取',
+            child: Text(_submitting ? '解析中…' : '导入',
                 style: const TextStyle(fontSize: 15.5)),
           ),
         ),
@@ -94,7 +94,7 @@ class _LinkExtractFormState extends ConsumerState<_LinkExtractForm> {
     final raw = _ctrl.text.trim();
     if (raw.isEmpty) {
       if (mounted) {
-        showWpToast(context, title: '提取', message: '先粘贴链接');
+        showWpToast(context, title: '导入', message: '请先粘贴链接');
       }
       return;
     }
@@ -182,7 +182,7 @@ class _LinkExtractFormState extends ConsumerState<_LinkExtractForm> {
     if (added > 0) {
       _ctrl.clear();
     }
-    showWpToast(context, title: '提取', message: _resultText(
+    showWpToast(context, title: '导入', message: _resultText(
       added: added,
       pinnedAdded: pinnedAdded,
       plainAdded: plainAdded,
@@ -206,14 +206,14 @@ class _LinkExtractFormState extends ConsumerState<_LinkExtractForm> {
     required int rejected,
   }) {
     if (added == 0) {
-      return rejected > 0 ? '没有可识别的链接' : '未选择任何分P';
+      return rejected > 0 ? '没有可识别的链接' : '未选择任何曲目';
     }
     final main = [
-      if (pinnedAdded > 0) '勾选 $pinnedAdded 个分P',
+      if (pinnedAdded > 0) '已选 $pinnedAdded 首',
       if (plainAdded > 0) '$plainAdded 个链接',
     ].join(' · ');
     return rejected > 0
-        ? '$main进入提取队列 · $rejected 个无法识别'
-        : '$main进入提取队列';
+        ? '$main已加入下载队列 · $rejected 个无法识别'
+        : '$main已加入下载队列';
   }
 }

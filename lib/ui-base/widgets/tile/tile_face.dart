@@ -17,6 +17,25 @@ Color tileFaceColor(Color base) => base;
 Color tileFaceOnColor(Color faceBg) =>
     faceBg.computeLuminance() > 0.72 ? const Color(0xE6000000) : Colors.white;
 
+/// 磁贴自定义底色作用域：由 [PureTileWall] 在编辑设置自定义底色时注入，
+/// 使 [TileCoverFace] 等不透明封面面能响应用户的底色选择。
+class TileCustomColorScope extends InheritedWidget {
+  const TileCustomColorScope({
+    required this.customColor,
+    required super.child,
+    super.key,
+  });
+
+  final Color? customColor;
+
+  static Color? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TileCustomColorScope>()?.customColor;
+
+  @override
+  bool updateShouldNotify(TileCustomColorScope oldWidget) =>
+      customColor != oldWidget.customColor;
+}
+
 /// 统一封面页（1.0.5 歌曲处理页风格：纯饱和色 + 简洁语义字符 Logo）：
 /// 纯饱和色底 + 右下角 0.28 出血大水印 + 左上 kicker 与 44px 主字符 Logo
 /// + 左下 21px 细体标题。
@@ -28,6 +47,7 @@ class TileCoverFace extends StatelessWidget {
     this.glyph,
     this.kicker,
     this.watermark,
+    this.showWatermark = true,
     this.onColor,
     super.key,
   });
@@ -40,6 +60,7 @@ class TileCoverFace extends StatelessWidget {
   final IconData? glyph;
   final String? kicker;
   final String? watermark;
+  final bool showWatermark;
   final Color? onColor;
 
   @override
@@ -48,9 +69,10 @@ class TileCoverFace extends StatelessWidget {
       final w = box.maxWidth;
       final h = box.maxHeight;
       final minSide = math.min(w, h);
-      final bg = tileFaceColor(color ?? const Color(0xFF2B2B2B));
+      final custom = TileCustomColorScope.maybeOf(context);
+      final bg = custom ?? tileFaceColor(color ?? const Color(0xFF2B2B2B));
       final on = onColor ?? tileFaceOnColor(bg);
-      final sym = logo ?? '♪';
+      final sym = logo;
       final mark = watermark ?? sym;
       final showKicker = kicker != null && minSide >= 110;
       final logoSize = minSide < 110 ? 28.0 : 44.0;
@@ -61,20 +83,21 @@ class TileCoverFace extends StatelessWidget {
           color: bg,
           child: Stack(
             children: [
-              // 右下角出血大字符水印（0.28 透明度，1.0.5 规范）
-              Positioned(
-                right: -minSide * 0.08,
-                bottom: -minSide * 0.08,
-                child: Text(
-                  mark,
-                  style: TextStyle(
-                    fontSize: minSide * 0.62,
-                    height: 1,
-                    fontWeight: FontWeight.w700,
-                    color: on.withValues(alpha: 0.28),
+              // 右下角出血大字符水印（仅在显式提供字符且开启水印时显示）
+              if (showWatermark && mark != null)
+                Positioned(
+                  right: -minSide * 0.08,
+                  bottom: -minSide * 0.08,
+                  child: Text(
+                    mark,
+                    style: TextStyle(
+                      fontSize: minSide * 0.62,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      color: on.withValues(alpha: 0.28),
+                    ),
                   ),
                 ),
-              ),
               // 左上角 kicker（可选）
               if (showKicker)
                 Positioned(
@@ -90,12 +113,13 @@ class TileCoverFace extends StatelessWidget {
                     ),
                   ),
                 ),
-              // 左上主字符 logo（44px 细体，图形兜底）
+              // 左上主图标（矢量图标优先，无字符时回退矢量音符图标）
               Positioned(
                 left: 14,
                 top: showKicker ? h * 0.20 : 14,
-                child: glyph != null
-                    ? Icon(glyph, size: logoSize, color: on)
+                child: glyph != null || sym == null
+                    ? Icon(glyph ?? Icons.music_note_outlined,
+                        size: logoSize, color: on)
                     : Text(
                         sym,
                         style: TextStyle(

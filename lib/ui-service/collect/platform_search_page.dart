@@ -68,13 +68,6 @@ class _PlatformSearchPageState extends ConsumerState<PlatformSearchPage> {
                 ],
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(edge.left, IaSpacing.s, edge.right, 0),
-              child: Text(
-                '点结果加入提取队列：音频流下载 → 入曲库（凭据只在插件沙箱）',
-                style: TextStyle(fontSize: 13.5, color: context.ia.textLow),
-              ),
-            ),
             const SizedBox(height: IaSpacing.s),
             if (_error != null)
               Padding(
@@ -201,7 +194,7 @@ class _PlatformSearchPageState extends ConsumerState<PlatformSearchPage> {
     // 驱动执行器（后台跑，进度页可见）
     unawaited(ref.read(collectTasksApiProvider).drive());
     if (mounted) {
-      showWpToast(context, title: '收集', message: '已加入提取队列：$title');
+      showWpToast(context, title: '下载', message: '已加入下载队列：$title');
     }
   }
 }

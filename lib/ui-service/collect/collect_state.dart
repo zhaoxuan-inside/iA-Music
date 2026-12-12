@@ -54,8 +54,9 @@ class SourceReadiness {
   bool get searchable => healthy && (!needsAuth || loggedIn);
 
   /// 可用状态文案（信息面展示）。
-  String get statusLabel =>
-      !healthy ? '不可用' : (needsAuth && !loggedIn ? '待登录' : '可用');
+  String get statusLabel => !healthy
+      ? (error != null ? '不可用 · $error' : '不可用')
+      : (needsAuth && !loggedIn ? '待登录' : '可用');
 }
 
 final sourceReadinessProvider =
@@ -73,12 +74,14 @@ final sourceReadinessProvider =
     h.authKind(),
     h.authStatus(),
   ]);
+  final healthy = results[0] as bool;
   final kind = results[1] as String? ?? 'none';
   final auth = results[2] as ({bool loggedIn, String account});
   return SourceReadiness(
-    healthy: results[0] as bool,
+    healthy: healthy,
     loggedIn: auth.loggedIn,
     needsAuth: kind != 'none',
+    error: healthy ? null : h.blockReason,
   );
 });
 
@@ -87,6 +90,11 @@ final sourceHandlesProvider = FutureProvider<List<SourcePluginHandle>>((ref) asy
   ref.watch(sourceEpochProvider);
   ref.watch(pluginsProvider);
   final sources = await ref.watch(sourcePluginsProvider.future);
+  sources.onAvailabilityChanged = () => Future.microtask(() {
+        if (ref.mounted) {
+          ref.read(sourceEpochProvider.notifier).bump();
+        }
+      });
   return sources.enabled();
 });
 
@@ -205,7 +213,10 @@ class CollectTasksApi {
     final Map<String, Object?> meta;
     try {
       meta = await _resolveForPreview(handle, baseUrl);
-    } on Object {
+    } on Object catch (e, st) {
+      unawaited(_ref
+          .read(diagnosticsProvider.notifier)
+          .record('提取预览 · $source', e, st));
       return null;
     }
     final tracks = (meta['tracks'] as List<Object?>? ?? const [])

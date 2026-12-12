@@ -161,10 +161,22 @@ class EmbeddingEngine {
             interpreter?.close()
             interpreter = null
             val itp = Interpreter(loadModelFile(modelPath), Interpreter.Options().setNumThreads(2))
-            val inShape = itp.getInputTensor(0).shape()
+            val inTensor = itp.getInputTensor(0)
+            var inShape = inTensor.shape()
+            val sig = inTensor.shapeSignature()
+            // 动态输入模型（如 TF-Hub YAMNet waveform=[-1]）默认未分配时 shape=[1]，
+            // 须先按 15600 样本 resizeInput + allocateTensors 后再校验。
+            if (inShape.isNotEmpty() && inShape[inShape.size - 1] != 15600 && sig.contains(-1)) {
+                val target = IntArray(inShape.size) { idx ->
+                    if (idx == inShape.size - 1) 15600 else if (inShape[idx] > 0) inShape[idx] else 1
+                }
+                itp.resizeInput(0, target)
+                itp.allocateTensors()
+                inShape = itp.getInputTensor(0).shape()
+            }
             if (inShape.isEmpty() || inShape[inShape.size - 1] != 15600) {
                 itp.close()
-                throw IllegalStateException("unexpected embedding input shape")
+                throw IllegalStateException("unexpected embedding input shape: ${inShape.contentToString()}")
             }
             if (embeddingOutputIndex(itp) == null) {
                 itp.close()

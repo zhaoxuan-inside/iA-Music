@@ -98,7 +98,7 @@ class _TrackEditPageState extends ConsumerState<TrackEditPage> {
             _Field(label: '专辑', controller: _album),
             _Field(label: '流派', controller: _genre),
             _Field(
-                label: '音轨号',
+                label: '曲目序号',
                 controller: _trackNo,
                 keyboardType: TextInputType.number),
             const SizedBox(height: IaSpacing.l),
@@ -130,7 +130,7 @@ class _TrackEditPageState extends ConsumerState<TrackEditPage> {
                 style: TextStyle(
                     fontSize: 14, height: 1.6, color: context.ia.textHi),
                 decoration: InputDecoration(
-                  hintText: '粘贴 LRC 歌词，或从文件导入…',
+                  hintText: '粘贴歌词，或从文件导入…',
                   hintStyle: TextStyle(fontSize: 14, color: context.ia.textLow),
                   border: InputBorder.none,
                   isDense: true,
@@ -143,7 +143,7 @@ class _TrackEditPageState extends ConsumerState<TrackEditPage> {
               children: [
                 TextButton(
                   onPressed: _importLrc,
-                  child: const Text('导入 .lrc 文件',
+                  child: const Text('导入歌词文件',
                       style: TextStyle(fontSize: 14)),
                 ),
                 const SizedBox(width: IaSpacing.m),
@@ -191,12 +191,6 @@ class _TrackEditPageState extends ConsumerState<TrackEditPage> {
                     onPressed: _pickCover,
                     child: const Text('更换封面',
                         style: TextStyle(fontSize: 14.5)),
-                  ),
-                  const SizedBox(height: IaSpacing.xs),
-                  Text(
-                    '仅改库内显示；歌单、播放记录与歌词不受影响。',
-                    style:
-                        TextStyle(fontSize: 13.5, color: context.ia.textMid),
                   ),
                 ],
               ),
@@ -307,7 +301,7 @@ class _TrackEditPageState extends ConsumerState<TrackEditPage> {
       final text = await File(path).readAsString();
       if (mounted) {
         setState(() => _lyrics.text = text);
-        showWpToast(context, title: '歌词', message: '已导入，点「保存歌词」落盘');
+        showWpToast(context, title: '歌词', message: '已导入，点「保存歌词」生效');
       }
     } on Object catch (e) {
       if (mounted) {

@@ -107,7 +107,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionLabel('WELCOME · 开箱仪式 1/2'),
+        const SectionLabel('WELCOME · 1/2'),
         const SizedBox(height: IaSpacing.m),
         Text('选一支主题色',
             style: TextStyle(
@@ -115,7 +115,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 fontWeight: IaType.light,
                 color: context.ia.textHi)),
         const SizedBox(height: IaSpacing.m),
-        Text('WP 的老仪式：颜色是这台机器的性格',
+        Text('挑选你喜欢的主题色，点按即可全局变色',
             style: TextStyle(fontSize: 14, color: context.ia.textLow)),
         const SizedBox(height: IaSpacing.xl),
         Wrap(
@@ -158,7 +158,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionLabel('开箱仪式 2/2'),
+        const SectionLabel('WELCOME · 2/2'),
         const SizedBox(height: IaSpacing.m),
         Text('音乐放在哪？',
             style: TextStyle(
@@ -166,7 +166,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 fontWeight: IaType.light,
                 color: context.ia.textHi)),
         const SizedBox(height: IaSpacing.m),
-        Text('选择音乐所在目录；之后可随时在 设置 · 存储 更改',
+        Text('选择音乐所在文件夹，之后可在「设置 · 存储」更改',
             style: TextStyle(fontSize: 14, color: context.ia.textLow)),
         const SizedBox(height: IaSpacing.xl),
         for (final r in roots)
@@ -184,13 +184,21 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                       style: TextStyle(
                           fontSize: IaType.list, color: context.ia.textHi)),
                 ),
-                Text('✓ 已添加',
-                    style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check, size: 15, color: context.ia.textLow),
+                    const SizedBox(width: 4),
+                    Text('已添加',
+                        style: TextStyle(
+                            fontSize: 13.5, color: context.ia.textLow)),
+                  ],
+                ),
               ],
             ),
           ),
         if (roots.isEmpty)
-          Text('尚未选择目录——添加后立即扫描入库',
+          Text('尚未选择文件夹',
               style: TextStyle(fontSize: 13.5, color: context.ia.textLow)),
         const SizedBox(height: IaSpacing.l),
         Wrap(
@@ -208,7 +216,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 ),
             OutlinedButton(
               onPressed: scan.scanning ? null : _pickDirectory,
-              child: Text('手动选择目录…',
+              child: Text('选择音乐文件夹…',
                   style: TextStyle(fontSize: 14.5, color: context.ia.textHi)),
             ),
           ],
@@ -239,7 +247,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     final ok = await ref.read(scanProvider.notifier).ensureAudioPermission();
     if (!ok) {
       if (mounted) {
-        showWpToast(context, title: '开箱仪式', message: '存储权限未授予——先在系统设置中允许');
+        showWpToast(context, title: '初始化', message: '存储权限未授予——先在系统设置中允许');
       }
       return;
     }
@@ -267,16 +275,16 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     final err = ref.read(scanProvider).lastError;
     if (failure != null) {
       showWpToast(context,
-          title: '开箱仪式 · 添加失败', message: '$failure', isError: true);
+          title: '初始化 · 添加失败', message: '$failure', isError: true);
       return;
     }
     if (err != null) {
       showWpToast(context,
-          title: '开箱仪式 · 扫描失败', message: err, isError: true);
+          title: '初始化 · 扫描失败', message: err, isError: true);
       return;
     }
     showWpToast(context,
-        title: '开箱仪式',
+        title: '初始化',
         message: result == 'exists' ? '目录已存在 · 已重新扫描' : '已添加并扫描：$path');
   }
 

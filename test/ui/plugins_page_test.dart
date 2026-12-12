@@ -86,9 +86,9 @@ void main() {
 
     // 后退按钮已删除（WP 式：靠系统返回）
     expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
-    // 初始封面面：source 用音符字符 ♫，其余扩展用 ❖；添加磁贴在位
-    expect(find.text('♫'), findsNWidgets(2));
-    expect(find.text('❖'), findsNWidgets(2));
+    // 初始封面面：source 用音符图标，其余扩展用拼图图标；添加磁贴在位
+    expect(find.byIcon(Icons.music_note_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.extension_outlined), findsOneWidget);
     expect(find.byIcon(Icons.add), findsOneWidget);
     expect(find.text('添加插件'), findsOneWidget);
 
@@ -130,7 +130,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 配置页：标题（名称）与副题（版本）分开
-    expect(find.text('v1.2.0 · API 1'), findsOneWidget);
+    expect(find.text('v1.2.0'), findsOneWidget);
     expect(find.byType(WpSwitch), findsOneWidget);
     expect(find.text('已启用'), findsOneWidget);
     expect(find.text('卸载插件'), findsOneWidget);

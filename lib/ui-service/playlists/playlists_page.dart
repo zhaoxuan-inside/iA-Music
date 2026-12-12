@@ -89,13 +89,13 @@ class PlaylistsPage extends ConsumerWidget {
                     onDelete: p.isSystem
                         ? null
                         : () => _confirmDeletePlaylist(context, ref, p),
-                    // 多封面：字块面（统一右下角首字水印）+ 封面图（若有）
-                    // → 轮转；无封面 = 单封面 + 数据面换出。
+                    // 已设置封面图时优先展示封面图（替换默认字块面）；未设置时展示默认字块面。
                     covers: [
-                      (ctx, side, onColor) =>
-                          _letterFace(ctx, p, side, onColor),
                       if (_hasCover(p))
-                        (ctx, side, onColor) => _coverImageFace(ctx, p),
+                        (ctx, side, onColor) => _coverImageFace(ctx, p)
+                      else
+                        (ctx, side, onColor) =>
+                            _letterFace(ctx, p, side, onColor),
                     ],
                     // 数据面按形状带：小=名称+曲数；宽/竖=各自数据视图；
                     // 大=封面铺底 + 名称/曲数/提取进度。
@@ -139,31 +139,36 @@ class PlaylistsPage extends ConsumerWidget {
         '设置歌单封面',
         () => pickPlaylistCover(context, ref, p),
       ),
+      if (_hasCover(p))
+        (
+          '恢复默认封面',
+          () => clearPlaylistCover(context, ref, p),
+        ),
     ]);
   }
 
   bool _hasCover(Playlist p) =>
       p.coverPath != null && File(p.coverPath!).existsSync();
 
-  /// 歌单语义字符 logo：按歌单内核含义选简洁字符（喜欢=♥、最近=↺、夜=☾、电台=◉、默认=♫）。
-  String _playlistSymbol(String name) {
+  /// 歌单矢量图标：按歌单内核含义选简洁扁平图标（禁用 Unicode/Emoji）。
+  IconData _playlistGlyph(String name) {
     final g = name.toLowerCase();
     if (g.contains('喜欢') || g.contains('fav') || g.contains('love')) {
-      return '♥';
+      return Icons.favorite_outline;
     }
     if (g.contains('最近') || g.contains('历史') || g.contains('recent')) {
-      return '↺';
+      return Icons.history;
     }
     if (g.contains('夜') || g.contains('night') || g.contains('chill') || g.contains('眠')) {
-      return '☾';
+      return Icons.dark_mode_outlined;
     }
     if (g.contains('电台') || g.contains('radio')) {
-      return '◉';
+      return Icons.radio_outlined;
     }
-    return '♫';
+    return Icons.queue_music;
   }
 
-  /// 字块面（多封面轮转之一）：**1.0.5 纯饱和色 + 语义字符 logo**；
+  /// 字块面（默认封面）：纯饱和色 + 扁平矢量图标；
   /// 身份色按歌单名哈希取 WP 色板；pend 亮 accent 左缘。
   Widget _letterFace(BuildContext ctx, Playlist p, double side, Color onColor) {
     final pend = p.pendingCount;
@@ -182,8 +187,8 @@ class PlaylistsPage extends ConsumerWidget {
       child: TileCoverFace(
         title: p.name,
         color: color,
-        logo: _playlistSymbol(p.name),
-        kicker: 'PLAYLIST',
+        glyph: _playlistGlyph(p.name),
+        showWatermark: false,
       ),
     );
   }

@@ -52,6 +52,7 @@ class TileWall extends ConsumerWidget {
         pageId: pageId,
         tileId: tileId,
         colorArgb: argb,
+        clearColor: argb == null,
       ),
     );
   }

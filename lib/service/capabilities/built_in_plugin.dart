@@ -77,6 +77,6 @@ class BuiltInPlugin {
     if (await health()) {
       return;
     }
-    throw PluginGateException(name, '自检未通过：本能力暂停服务');
+    throw PluginGateException(name, '网络或服务暂不可用');
   }
 }
